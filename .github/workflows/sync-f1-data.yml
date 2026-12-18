@@ -1,0 +1,46 @@
+name: Sync F1 Data & Notebooks from Team Repo
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout formulai1-live
+        uses: actions/checkout@v4
+
+      - name: Checkout team repo (JaimeMarcosVives/formulai1-pitstop)
+        uses: actions/checkout@v4
+        with:
+          repository: JaimeMarcosVives/formulai1-pitstop
+          path: _upstream
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install pandas & numpy
+        run: pip install pandas numpy
+
+      - name: Regenerate f1_dashboard.json from latest CSVs and notebooks
+        run: python scripts/sync_from_repo.py --source _upstream --out public/data/f1_dashboard.json
+
+      - name: Commit & push if changed (triggers Vercel auto-deploy)
+        run: |
+          rm -rf _upstream
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet public/data/f1_dashboard.json; then
+            git add public/data/f1_dashboard.json
+            git commit -m "chore: sync latest F1 notebooks and metrics from team repo"
+            git push
+          else
+            echo "No changes to sync."
+          fi

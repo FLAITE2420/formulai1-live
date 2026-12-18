@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: #080a0f;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -15%, rgba(225, 6, 0, 0.16), transparent),
+      linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+    background-size: 100% 100%, 40px 40px, 40px 40px;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+.f1-card {
+  background: linear-gradient(180deg, rgba(20, 24, 34, 0.92) 0%, rgba(13, 16, 24, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.f1-stripe {
+  background: repeating-linear-gradient(
+    -45deg,
+    #e10600,
+    #e10600 10px,
+    #181b24 10px,
+    #181b24 20px
+  );
+}

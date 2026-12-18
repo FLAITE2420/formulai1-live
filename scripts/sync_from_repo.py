@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""Export real F1 dataset metrics, telemetry demos, and Jupyter notebooks from formulai1-pitstop."""
+
+import argparse
+import datetime as dt
+import glob
+import json
+import os
+import re
+import subprocess
+import numpy as np
+import pandas as pd
+
+
+def git_commits(repo_dir: str, limit: int = 15) -> list[dict]:
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", repo_dir, "log", f"-n{limit}", "--format=%h|||%an|||%aI|||%s"],
+            text=True,
+        )
+    except Exception:
+        return []
+    commits = []
+    for line in out.strip().splitlines():
+        parts = line.split("|||")
+        if len(parts) == 4:
+            commits.append({"hash": parts[0], "author": parts[1], "date": parts[2], "message": parts[3]})
+    return commits
+
+
+def parse_status_table(md: str) -> list[dict]:
+    rows = []
+    for line in md.splitlines():
+        m = re.match(r"^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([✅🟩🟨⬜–-]+)\s*\|$", line.strip())
+        if m and m.group(1).lower() != "section":
+            rows.append({
+                "section": m.group(1).strip(),
+                "owner": m.group(2).strip(),
+                "reviewer": m.group(3).strip(),
+                "status": m.group(4).strip(),
+            })
+    return rows
+
+
+def parse_notebooks(code_dir: str) -> list[dict]:
+    notebooks = []
+    for path in sorted(glob.glob(os.path.join(code_dir, "0*.ipynb"))):
+        fname = os.path.basename(path)
+        with open(path, "r", encoding="utf-8") as f:
+            nb = json.load(f)
+        cells = nb.get("cells", [])
+        first_md = "".join(cells[0]["source"]) if cells else ""
+        title_m = re.search(r"^#\s+(.+)$", first_md, re.M)
+        title = title_m.group(1).strip() if title_m else fname
+        status_rows = parse_status_table(first_md)
+
+        parsed_cells = []
+        current_section = "Overview"
+        for idx, c in enumerate(cells):
+            src = "".join(c.get("source", [])).strip()
+            if not src:
+                continue
+            if c.get("cell_type") == "markdown":
+                sec_m = re.search(r"^##\s+(.+)$", src, re.M)
+                if sec_m:
+                    current_section = sec_m.group(1).strip()
+            parsed_cells.append({
+                "index": idx,
+                "type": c.get("cell_type"),
+                "section": current_section,
+                "source": src,
+            })
+
+        notebooks.append({
+            "filename": fname,
+            "title": title,
+            "cell_count": len(cells),
+            "status_table": status_rows,
+            "cells": parsed_cells,
+        })
+    return notebooks
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--source", default="/home/slothsmile/formulai1-pitstop")
+    parser.add_argument("--out", default="/home/slothsmile/formulai1-live/public/data/f1_dashboard.json")
+    args = parser.parse_args()
+
+    data_dir = os.path.join(args.source, "DATASET")
+    code_dir = os.path.join(args.source, "CODE")
+    load = lambda name: pd.read_csv(os.path.join(data_dir, f"{name}.csv"), na_values="\\N")
+
+    races = load("races")
+    circuits = load("circuits")
+    lap_times = load("lap_times")
+    pit_stops = load("pit_stops")
+    results = load("results")
+    status = load("status")
+    drivers = load("drivers")
+
+    race_info = races[["raceId", "year", "round", "circuitId", "name"]]
+    laps = lap_times.merge(race_info, on="raceId", how="left")
+    pits = pit_stops.merge(race_info, on="raceId", how="left")
+
+    # Section 1 (Matias): 2011-2024 + drop races without pit data (Belgium 2021)
+    races_sel = races[races["year"].between(2011, 2024)].copy()
+    laps_sel = laps[laps["raceId"].isin(races_sel["raceId"])].copy()
+    pits_sel = pits[pits["raceId"].isin(races_sel["raceId"])].copy()
+    results_sel = results[results["raceId"].isin(races_sel["raceId"])].copy()
+
+    no_pit_races = set(laps_sel["raceId"]) - set(pits_sel["raceId"])
+    races_sel = races_sel[~races_sel["raceId"].isin(no_pit_races)].copy()
+    laps_sel = laps_sel[~laps_sel["raceId"].isin(no_pit_races)].copy()
+    results_sel = results_sel[~results_sel["raceId"].isin(no_pit_races)].copy()
+
+    era_bins = [2010, 2013, 2021, 2024]
+    era_labels = ["2011-2013", "2014-2021", "2022-2024"]
+    for df in (races_sel, laps_sel, pits_sel):
+        df["era"] = pd.cut(df["year"], bins=era_bins, labels=era_labels)
+
+    # Section 3 (Jaime): lap flags
+    keys = ["raceId", "driverId", "lap"]
+    lap_keys = pd.MultiIndex.from_frame(laps_sel[keys])
+    in_keys = pd.MultiIndex.from_frame(pits_sel[keys])
+    out_keys = pd.MultiIndex.from_arrays([pits_sel["raceId"], pits_sel["driverId"], pits_sel["lap"] + 1])
+
+    laps_sel["is_lap1"] = laps_sel["lap"] == 1
+    laps_sel["is_in_lap"] = lap_keys.isin(in_keys)
+    laps_sel["is_out_lap"] = lap_keys.isin(out_keys)
+    lap_med = laps_sel.groupby(["raceId", "lap"])["milliseconds"].transform("median")
+    race_med = laps_sel.groupby("raceId")["milliseconds"].transform("median")
+    laps_sel["sc_ratio"] = lap_med / race_med
+    laps_sel["is_sc_lap"] = laps_sel["sc_ratio"] > 1.10
+    laps_sel["clean_lap"] = ~laps_sel[["is_lap1", "is_in_lap", "is_out_lap", "is_sc_lap"]].any(axis=1)
+
+    # Section 4 (César): finish types & stints
+    res_status = results_sel.merge(status, on="statusId", how="left")
+    s = res_status["status"]
+    res_status["finish_type"] = np.select(
+        [s == "Finished", s.str.startswith("+"), s.isin(["Disqualified", "Excluded"]), res_status["laps"] == 0],
+        ["finished", "lapped", "disqualified", "no_laps"],
+        default="dnf",
+    )
+    rk = ["raceId", "driverId"]
+    last_lap = laps_sel.groupby(rk)["lap"].max().rename("end_lap").reset_index()
+    finish_type = res_status.set_index(rk)["finish_type"]
+    pit_ends = pits_sel[rk + ["lap"]].rename(columns={"lap": "end_lap"}).assign(ended_by="pit")
+    final_ends = last_lap.join(finish_type, on=rk)
+    final_ends["ended_by"] = np.where(final_ends["finish_type"] == "dnf", "dnf", "finish")
+    final_ends = final_ends.drop(columns="finish_type")
+    ends = pd.concat([pit_ends, final_ends], ignore_index=True)
+    ends["priority"] = ends["ended_by"].map({"dnf": 0, "pit": 1, "finish": 2})
+    ends = ends.sort_values(rk + ["end_lap", "priority"])
+    ends = ends[~ends.duplicated(rk + ["end_lap"], keep="first")].drop(columns="priority")
+    ends["stint"] = ends.groupby(rk).cumcount() + 1
+    ends["start_lap"] = ends.groupby(rk)["end_lap"].shift(1).fillna(0).astype(int) + 1
+    ends["length"] = ends["end_lap"] - ends["start_lap"] + 1
+
+    # Baselines (from 01 §5)
+    first_stops = pits_sel[pits_sel["stop"] == 1].copy()
+    tr, te = first_stops[first_stops["year"] <= 2021], first_stops[first_stops["year"] >= 2022]
+    mae_overall = float((te["lap"] - tr["lap"].mean()).abs().mean())
+    fs_strat = first_stops[first_stops["lap"] > 2]
+    tr_s, te_s = fs_strat[fs_strat["year"] <= 2021], fs_strat[fs_strat["year"] >= 2022]
+    c_mean_s = tr_s.groupby("circuitId")["lap"].mean()
+    mae_circuit_strat = float((te_s["lap"] - te_s["circuitId"].map(c_mean_s).fillna(tr_s["lap"].mean())).abs().mean())
+
+    # Eras data + degradation curves (Matias 3B & T1.4)
+    laps_stint = laps_sel.sort_values(["raceId", "driverId", "lap"]).copy()
+    laps_stint["stint"] = laps_stint.groupby(["raceId", "driverId"])["is_out_lap"].cumsum() + 1
+    laps_stint["tyre_age"] = laps_stint.groupby(["raceId", "driverId", "stint"]).cumcount() + 1
+    laps_stint["rel_time"] = (
+        laps_stint["milliseconds"]
+        / laps_stint.groupby(["raceId", "driverId"])["milliseconds"].transform("median")
+    )
+    clean_deg = laps_stint[laps_stint["rel_time"] < 1.07]
+
+    eras_out = {}
+    bins_hist = list(range(1, 43, 2))
+    for era in era_labels:
+        sub_all = first_stops[first_stops["era"] == era]["lap"]
+        sub_strat = fs_strat[fs_strat["era"] == era]["lap"]
+        counts_all, _ = np.histogram(sub_all.clip(upper=41), bins=bins_hist)
+        counts_strat, _ = np.histogram(sub_strat.clip(upper=41), bins=bins_hist)
+        hist = [
+            {
+                "bin": f"L{bins_hist[i]}-{bins_hist[i+1]-1}",
+                "all": int(counts_all[i]),
+                "strategic": int(counts_strat[i]),
+            }
+            for i in range(len(counts_all))
+        ]
+        deg_sub = clean_deg[clean_deg["era"] == era].groupby("tyre_age")["rel_time"].median()
+        deg_curve = [
+            {"tyre_age": int(age), "rel_time": round(float(val), 4)}
+            for age, val in deg_sub.loc[2:35].items()
+        ]
+        eras_out[era] = {
+            "all": {
+                "count": int(len(sub_all)),
+                "mean": round(float(sub_all.mean()), 2),
+                "median": round(float(sub_all.median()), 1),
+                "std": round(float(sub_all.std()), 2),
+                "q25": round(float(sub_all.quantile(0.25)), 1),
+                "q75": round(float(sub_all.quantile(0.75)), 1),
+            },
+            "strategic": {
+                "count": int(len(sub_strat)),
+                "mean": round(float(sub_strat.mean()), 2),
+                "median": round(float(sub_strat.median()), 1),
+                "std": round(float(sub_strat.std()), 2),
+                "q25": round(float(sub_strat.quantile(0.25)), 1),
+                "q75": round(float(sub_strat.quantile(0.75)), 1),
+            },
+            "histogram": hist,
+            "degradation": deg_curve,
+        }
+
+    # Circuits telemetry (circuits with >= 40 first stops)
+    race_laps = laps_sel.groupby("raceId")["lap"].max()
+    fs_rel = first_stops.assign(race_laps=first_stops["raceId"].map(race_laps))
+    fs_rel["frac"] = fs_rel["lap"] / fs_rel["race_laps"]
+    pit_med_by_c = (pits_sel["milliseconds"] / 1000).groupby(pits_sel["circuitId"]).median()
+    by_c = (
+        fs_rel.groupby("circuitId")
+        .agg(
+            count=("lap", "count"),
+            mean_lap=("lap", "mean"),
+            median_lap=("lap", "median"),
+            std_lap=("lap", "std"),
+            mean_race_laps=("race_laps", "mean"),
+            mean_frac=("frac", "mean"),
+        )
+        .query("count >= 40")
+        .join(circuits.set_index("circuitId")[["name", "location", "country", "lat", "lng"]])
+        .assign(median_pit_s=lambda d: d.index.map(pit_med_by_c))
+        .sort_values("mean_lap")
+    )
+    circuits_out = []
+    for cid, row in by_c.iterrows():
+        circuits_out.append({
+            "circuitId": int(cid),
+            "name": str(row["name"]),
+            "location": str(row["location"]),
+            "country": str(row["country"]),
+            "lat": round(float(row["lat"]), 4),
+            "lng": round(float(row["lng"]), 4),
+            "count": int(row["count"]),
+            "mean_lap": round(float(row["mean_lap"]), 1),
+            "median_lap": round(float(row["median_lap"]), 1),
+            "std_lap": round(float(row["std_lap"]), 1),
+            "mean_race_laps": round(float(row["mean_race_laps"]), 1),
+            "mean_frac": round(float(row["mean_frac"] * 100), 1),
+            "median_pit_s": round(float(row["median_pit_s"]), 1),
+        })
+
+    # Safety Car live demo: Abu Dhabi 2021 (VER, HAM, PER)
+    abu_id = int(races_sel.loc[(races_sel["year"] == 2021) & (races_sel["name"] == "Abu Dhabi Grand Prix"), "raceId"].iloc[0])
+    abu_laps = laps_sel[laps_sel["raceId"] == abu_id].copy()
+    d_code = drivers.set_index("driverId")["code"]
+    code_to_id = {d_code[d]: int(d) for d in abu_laps["driverId"].unique() if d in d_code.index and d_code[d] in {"VER", "HAM", "PER"}}
+    sc_ratio_by_lap = abu_laps.groupby("lap")["sc_ratio"].first()
+    abu_series = []
+    for lap_num in sorted(abu_laps["lap"].unique()):
+        pt = {"lap": int(lap_num), "sc_ratio": round(float(sc_ratio_by_lap[lap_num]), 4)}
+        for code, did in code_to_id.items():
+            row = abu_laps[(abu_laps["driverId"] == did) & (abu_laps["lap"] == lap_num)]
+            if len(row):
+                pt[code] = round(float(row["milliseconds"].iloc[0] / 1000), 2)
+        abu_series.append(pt)
+
+    # Game races: iconic 2022-2024 races from test split
+    game_targets = [
+        (2023, "Bahrain Grand Prix", "High thermal degradation under floodlights; undercut is lethal here."),
+        (2023, "Monaco Grand Prix", "Slowest track on the calendar; overtaking is almost impossible, track position rules."),
+        (2023, "British Grand Prix", "High-speed Maggotts-Becketts corners punish front-left tyres heavily."),
+        (2023, "Belgian Grand Prix", "Only 44 laps around 7 km of Spa; Eau Rouge loads tyres early."),
+        (2023, "Italian Grand Prix", "Temple of Speed at Monza: low tyre energy, long pit-lane loss."),
+        (2023, "Mexico City Grand Prix", "2,200 m altitude = thin air, less downforce, lower tyre wear."),
+        (2024, "Japanese Grand Prix", "Suzuka's high-energy Esses shred rubber faster than almost anywhere."),
+        (2023, "Abu Dhabi Grand Prix", "Sunset track-temp drop at Yas Marina rewards patience on the first stint."),
+    ]
+    game_races = []
+    d_name = drivers.set_index("driverId").apply(lambda r: f"{r['forename']} {r['surname']}", axis=1)
+    for yr, gp_name, clue in game_targets:
+        rm = races_sel[(races_sel["year"] == yr) & (races_sel["name"] == gp_name)]
+        if rm.empty:
+            continue
+        rid = int(rm["raceId"].iloc[0])
+        cid = int(rm["circuitId"].iloc[0])
+        cname = str(circuits.loc[circuits["circuitId"] == cid, "name"].iloc[0])
+        rlaps = int(race_laps.get(rid, 57))
+        # Winner's strategic first stop (fallback to median strategic first stop of race)
+        race_res = results_sel[(results_sel["raceId"] == rid) & (results_sel["positionOrder"] == 1)]
+        winner_id = int(race_res["driverId"].iloc[0]) if not race_res.empty else None
+        race_fs = first_stops[(first_stops["raceId"] == rid) & (first_stops["lap"] > 2)]
+        w_stop = race_fs[race_fs["driverId"] == winner_id] if winner_id else pd.DataFrame()
+        if not w_stop.empty:
+            actual_lap = int(w_stop["lap"].iloc[0])
+            driver_label = str(d_name.get(winner_id, "Race Winner"))
+        elif not race_fs.empty:
+            actual_lap = int(round(race_fs["lap"].median()))
+            driver_label = "Field Median"
+        else:
+            continue
+        c_base = float(c_mean_s.get(cid, tr_s["lap"].mean()))
+        pit_loss = float(pit_med_by_c.get(cid, 23.6))
+        game_races.append({
+            "id": f"{yr}-{cid}",
+            "year": yr,
+            "gp": gp_name,
+            "circuit": cname,
+            "driver": driver_label,
+            "race_laps": rlaps,
+            "actual_lap": actual_lap,
+            "baseline_circuit": round(c_base, 1),
+            "baseline_overall": round(float(tr_s["lap"].mean()), 1),
+            "pit_loss_s": round(pit_loss, 1),
+            "clue": clue,
+        })
+
+    # Funnel (Chain of Evidence)
+    funnel = [
+        {"stage": "Raw Ergast Laps (1996–2024)", "rows": int(len(lap_times)), "detail": "All historical lap_times.csv records"},
+        {"stage": "Pirelli Era Filter (2011–2024)", "rows": int(len(laps[laps["year"].between(2011, 2024)])), "detail": "Matias T1.1 — pit stop labels exist & no refuelling"},
+        {"stage": "Drop Belgian GP 2021", "rows": int(len(laps_sel)), "detail": "Matias T1.2 — 1 lap behind SC, 0 pit stops (−20 rows)"},
+        {"stage": "Clean Laps (Flagged Only)", "rows": int(laps_sel["clean_lap"].sum()), "detail": "Jaime §3 — excl. lap 1, in/out & SC laps (86.0 % clean)"},
+        {"stage": "Driver Stints Built", "rows": int(len(ends)), "detail": f"César §4 — {int((ends['ended_by']=='pit').sum()):,} pit · {int((ends['ended_by']=='dnf').sum()):,} DNF censored"},
+    ]
+
+    commits = git_commits(args.source, limit=15)
+    notebooks = parse_notebooks(code_dir)
+
+    payload = {
+        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "source_repo": "JaimeMarcosVives/formulai1-pitstop",
+        "source_commit": commits[0] if commits else None,
+        "summary": {
+            "raw_races": int(len(races)),
+            "raw_laps": int(len(lap_times)),
+            "races": int(len(races_sel)),
+            "laps": int(len(laps_sel)),
+            "pit_stops": int(len(pits_sel)),
+            "results": int(len(results_sel)),
+            "stints": int(len(ends)),
+            "dnf_stints": int((ends["ended_by"] == "dnf").sum()),
+            "clean_lap_pct": round(float(laps_sel["clean_lap"].mean() * 100), 1),
+            "sc_lap_pct": round(float(laps_sel["is_sc_lap"].mean() * 100), 1),
+            "long_pit_stops": int((pits_sel["milliseconds"] > 60000).sum()),
+            "baseline_mae_overall": round(mae_overall, 2),
+            "baseline_mae_circuit_strat": round(mae_circuit_strat, 2),
+            "target_mae": 3.0,
+        },
+        "funnel": funnel,
+        "eras": eras_out,
+        "circuits": circuits_out,
+        "safety_car_demo": {
+            "race": "Abu Dhabi Grand Prix 2021",
+            "default_threshold": 1.10,
+            "laps": abu_series,
+        },
+        "game_races": game_races,
+        "notebooks": notebooks,
+        "team_commits": commits,
+    }
+
+    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    with open(args.out, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
+
+    size_kb = os.path.getsize(args.out) / 1024
+    print(f"Exported {args.out} ({size_kb:.1f} KB) | {len(circuits_out)} circuits | {len(game_races)} game races | {len(notebooks)} notebooks")
+
+
+if __name__ == "__main__":
+    main()
