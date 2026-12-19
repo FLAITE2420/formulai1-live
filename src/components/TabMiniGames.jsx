@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Sparkles, CheckCircle2, XCircle, RotateCcw, Compass, Code2, Briefcase } from 'lucide-react'
+import { playCorrect, playWrong } from '../utils/fx.js'
 
 // ============================================================================
 // 1. TELEMETRY LAB MINI-GAME: "Data Detective" (HR/Marketing friendly cleaning)
@@ -46,7 +47,7 @@ export function DataDetectiveGame() {
   const choose = (choice) => {
     if (picked) return
     setPicked(choice)
-    if (choice === item.answer) setScore((s) => s + 1)
+    if (choice === item.answer) { setScore((s) => s + 1); playCorrect() } else playWrong()
   }
 
   const next = () => {
@@ -181,7 +182,7 @@ export function CityDuelGame({ circuits, onHighlightCircuit }) {
   const pick = (side) => {
     if (picked) return
     setPicked(side)
-    if (side === duel.winner) setScore((s) => s + 1)
+    if (side === duel.winner) { setScore((s) => s + 1); playCorrect() } else playWrong()
     const winKey = duel[duel.winner].match.toLowerCase()
     const found = circuits.find((c) => c.name.toLowerCase().includes(winKey))
     if (found && onHighlightCircuit) onHighlightCircuit(found.circuitId)
@@ -307,7 +308,7 @@ export function CodeTranslatorGame() {
   const choose = (i) => {
     if (picked !== null) return
     setPicked(i)
-    if (i === q.correct) setScore((s) => s + 1)
+    if (i === q.correct) { setScore((s) => s + 1); playCorrect() } else playWrong()
   }
 
   const next = () => {
@@ -405,7 +406,7 @@ export function HrRecruiterGame() {
   const choose = (name) => {
     if (picked) return
     setPicked(name)
-    if (name === m.owner) setScore((s) => s + 1)
+    if (name === m.owner) { setScore((s) => s + 1); playCorrect() } else playWrong()
   }
 
   const next = () => {

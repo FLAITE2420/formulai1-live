@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Flag, AlertTriangle, Trophy, RotateCcw, Sparkles, Gauge } from 'lucide-react'
+import { playCorrect, playLaunch, playWrong } from '../utils/fx.js'
 
 function getStrategistRank(error) {
   if (error <= 1) return { title: 'Hannah Schmitz / Red Bull Pit Wall', color: 'text-emerald-400', bg: 'bg-emerald-500/15 border-emerald-500/40', msg: 'Pinpoint call! You nailed the exact undercut window.' }
@@ -33,6 +34,9 @@ export default function PitWallGame({ races, summary }) {
 
   const handleLock = () => {
     setRevealed(true)
+    if (userErr <= 3) playCorrect()
+    else if (userErr <= 6) playLaunch()
+    else playWrong()
     setHistory((prev) => {
       if (prev.some((h) => h.id === race.id)) return prev
       return [...prev, { id: race.id, gp: `${race.year} ${race.gp}`, userErr, baseErr }]
