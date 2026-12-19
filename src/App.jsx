@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Flag, Activity, Globe2, BookOpen, Users, Radio } from 'lucide-react'
+import { Flag, Activity, Globe2, BookOpen, Users, Radio, Gamepad2 } from 'lucide-react'
 import PitWallGame from './components/PitWallGame.jsx'
+import F1Arcade from './components/F1Arcade.jsx'
 import TelemetryLab from './components/TelemetryLab.jsx'
 import CircuitExplorer from './components/CircuitExplorer.jsx'
 import NotebookViewer from './components/NotebookViewer.jsx'
 import TeamPaddock from './components/TeamPaddock.jsx'
 
 const TABS = [
+  { id: 'arcade', label: 'F1 Arcade', icon: Gamepad2 },
   { id: 'game', label: 'Pit Wall & Game', icon: Flag },
   { id: 'telemetry', label: 'Telemetry Lab', icon: Activity },
   { id: 'circuits', label: 'World Circuits', icon: Globe2 },
@@ -108,6 +110,7 @@ export default function App() {
         </section>
 
         {/* Active View */}
+        {tab === 'arcade' && <F1Arcade />}
         {tab === 'game' && <PitWallGame races={data.game_races} summary={summary} />}
         {tab === 'telemetry' && (
           <TelemetryLab eras={data.eras} safetyCarDemo={data.safety_car_demo} funnel={data.funnel} />
