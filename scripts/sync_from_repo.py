@@ -333,7 +333,7 @@ def main():
     notebooks = parse_notebooks(code_dir)
 
     payload = {
-        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "generated_at": commits[0]["date"] if commits else "",
         "source_repo": "JaimeMarcosVives/formulai1-pitstop",
         "source_commit": commits[0] if commits else None,
         "summary": {
