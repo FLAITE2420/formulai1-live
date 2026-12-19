@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import { MapPin, Search, Clock, Repeat } from 'lucide-react'
+import { CityDuelGame } from './TabMiniGames.jsx'
 
 // Equirectangular projection onto a 800x400 SVG world grid
 function project(lat, lng) {
@@ -24,6 +25,7 @@ export default function CircuitExplorer({ circuits }) {
 
   return (
     <div className="space-y-6">
+      <CityDuelGame circuits={circuits} onHighlightCircuit={setSelectedId} />
       {/* Interactive World Map */}
       <div className="f1-card rounded-2xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

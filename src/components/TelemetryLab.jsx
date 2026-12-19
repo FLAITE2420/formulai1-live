@@ -14,6 +14,7 @@ import {
   Legend,
 } from 'recharts'
 import { Sliders, Layers, Activity, Filter } from 'lucide-react'
+import { DataDetectiveGame } from './TabMiniGames.jsx'
 
 const ERA_META = {
   '2011-2013': { label: '2011–2013 · V8 High-Wear Pirelli', color: '#f97316' },
@@ -49,6 +50,7 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
 
   return (
     <div className="space-y-6">
+      <DataDetectiveGame />
       {/* Row 1: Matias Era Switcher + Degradation */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         <div className="xl:col-span-7 f1-card rounded-2xl p-6 space-y-5">

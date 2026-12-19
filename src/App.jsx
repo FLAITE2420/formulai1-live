@@ -18,7 +18,7 @@ const TABS = [
 
 export default function App() {
   const [data, setData] = useState(null)
-  const [tab, setTab] = useState('game')
+  const [tab, setTab] = useState('arcade')
   const [err, setErr] = useState(null)
 
   useEffect(() => {

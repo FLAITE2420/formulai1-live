@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { GitCommitHorizontal, Users, ExternalLink, Radio } from 'lucide-react'
+import { HrRecruiterGame } from './TabMiniGames.jsx'
 
 const DRIVERS = [
   { name: 'Matias', handle: 'FLAITE2420', number: '24', accent: 'border-[#e10600]', badge: 'text-[#e10600]', focus: '01 §3B Tyre Degradation · 02 §1 Data Selection & Era · Live Pit Wall' },
@@ -37,6 +38,7 @@ export default function TeamPaddock({ sourceRepo, initialCommits }) {
 
   return (
     <div className="space-y-6">
+      <HrRecruiterGame />
       {/* Driver cards */}
       <div className="f1-card rounded-2xl p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import { BookOpen, Code2, FileText, ExternalLink } from 'lucide-react'
+import { CodeTranslatorGame } from './TabMiniGames.jsx'
 
 const STATUS_STYLE = {
   '✅': 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
@@ -32,6 +33,7 @@ export default function NotebookViewer({ notebooks, sourceRepo }) {
 
   return (
     <div className="space-y-6">
+      <CodeTranslatorGame />
       {/* Notebook switcher + Status Tracker */}
       <div className="f1-card rounded-2xl p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
