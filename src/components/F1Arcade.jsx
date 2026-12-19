@@ -195,16 +195,16 @@ function HyperNeon3DRace() {
       const proj = []
 
       for (let i = 0; i < SLICES; i++) {
-        const z = i + 1 - segFrac
-        const scale = 1.15 / (z * 0.14 + 0.12)
-        const y = HORIZON + (H - HORIZON) * Math.min(1.05, 1 / (z * 0.14 + 0.12))
+        const z = i + (1 - segFrac)
+        const invZ = 1 / (z * 0.16 + 1)
+        const y = HORIZON + (H - HORIZON) * invZ
         const segIdx = baseSeg + i
         const c = trackCurve(segIdx * roadSegLen)
         curveAccum += c * 0.42
         dxAccum += curveAccum
-        const centerX = W * 0.5 + (dxAccum - s.playerX * 195) * (scale / 7.5)
-        const roadW = 290 * (scale / 7.5)
-        proj.push({ i, z, y, centerX, roadW, segIdx, scale })
+        const centerX = W * 0.5 + (dxAccum - s.playerX * 260) * invZ
+        const roadW = 310 * invZ
+        proj.push({ i, z, y, centerX, roadW, segIdx, scale: invZ })
       }
 
       // Render road strips back-to-front
@@ -512,16 +512,21 @@ function HyperNeon3DRace() {
             s.statusMsg = s.safetyCar ? '⚡ SAFETY CAR PIT TUNNEL (1.0s)!' : '🔧 PIT PORTAL ENGAGED — SWAPPING ALL 4 WHEELS!'
           }
 
-          const offTrack = Math.abs(s.playerX) > 1.08 && !pitZone
+          const offTrack = s.playerX < -1.08 || (s.playerX > 1.08 && !pitZone)
           const grip = 0.48 + 0.52 * (s.tyre / 100)
           const fuelBonus = 1 + (100 - s.fuel) * 0.0009
           const drs = k.boost && !s.safetyCar && !offTrack ? 1.14 : 1.0
           const scMult = s.safetyCar ? 0.65 : 1.0
           const maxSpd = (offTrack ? 130 : 315) * grip * fuelBonus * drs * scMult
 
-          if (k.up || k.boost) s.speed = Math.min(maxSpd, s.speed + (offTrack ? 90 : 210) * grip * dt)
-          else if (k.down) s.speed = Math.max(0, s.speed - 290 * dt)
-          else s.speed = Math.max(0, s.speed - 75 * dt)
+          if (k.up || k.boost) {
+            if (s.speed > maxSpd) s.speed = Math.max(maxSpd, s.speed - 220 * dt)
+            else s.speed = Math.min(maxSpd, s.speed + (offTrack ? 90 : 210) * grip * dt)
+          } else if (k.down) {
+            s.speed = Math.max(0, s.speed - 290 * dt)
+          } else {
+            s.speed = Math.max(0, s.speed - 75 * dt)
+          }
 
           // Steering + centrifugal push on curves
           const curvePush = trackCurve(s.dist) * (s.speed / 315) * 0.52
@@ -543,7 +548,7 @@ function HyperNeon3DRace() {
           s.fuel = Math.max(5, s.fuel - 1.7 * spdFrac * dt)
 
           // Spawn neon sparks when cornering or tyres worn
-          if (s.speed > 130 && (Math.abs(k.left - k.right) > 0 || s.tyre < 35 || k.boost)) {
+          if (s.speed > 130 && (k.left !== k.right || s.tyre < 35 || k.boost)) {
             s.particles.push({
               x: W * 0.5 + (Math.random() - 0.5) * 90,
               y: H - 36,
@@ -640,6 +645,7 @@ function HyperNeon3DRace() {
     onPointerDown: (e) => { e.preventDefault(); keysRef.current[key] = true },
     onPointerUp: () => { keysRef.current[key] = false },
     onPointerLeave: () => { keysRef.current[key] = false },
+    onPointerCancel: () => { keysRef.current[key] = false },
   })
 
   return (
@@ -788,7 +794,11 @@ function PitCrewChallenge() {
 
   const startStop = () => {
     stopClock()
-    const shuffled = [...WHEELS.map((w) => w.id)].sort(() => Math.random() - 0.5)
+    const shuffled = WHEELS.map((w) => w.id)
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
+    }
     setOrder(shuffled)
     setStep(0)
     setElapsedMs(0)
@@ -831,7 +841,9 @@ function PitCrewChallenge() {
   }
 
   useEffect(() => {
+    if (phase !== 'changing' && phase !== 'release') return
     const onKey = (e) => {
+      if (e.repeat) return
       const k = e.key.toLowerCase()
       if (phase === 'changing') {
         if (k === 'q') hitWheel('FL')
@@ -845,7 +857,7 @@ function PitCrewChallenge() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [phase, step, order])
 
   useEffect(() => () => stopClock(), [])
 

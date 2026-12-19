@@ -38,8 +38,9 @@ export default function PitWallGame({ races, summary }) {
     else if (userErr <= 6) playLaunch()
     else playWrong()
     setHistory((prev) => {
-      if (prev.some((h) => h.id === race.id)) return prev
-      return [...prev, { id: race.id, gp: `${race.year} ${race.gp}`, userErr, baseErr }]
+      const entry = { id: race.id, gp: `${race.year} ${race.gp}`, userErr, baseErr }
+      const exists = prev.some((h) => h.id === race.id)
+      return exists ? prev.map((h) => (h.id === race.id ? entry : h)) : [...prev, entry]
     })
   }
 
