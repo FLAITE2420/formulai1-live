@@ -9,6 +9,18 @@ function project(lat, lng) {
   return { x, y }
 }
 
+function circuitDotColor(meanLap) {
+  if (meanLap < 14) return '#fb923c'
+  if (meanLap <= 19) return '#00d2be'
+  return '#c084fc'
+}
+
+function predictabilityMeta(stdLap) {
+  if (stdLap < 6) return { label: 'HIGH (TIGHT)', cls: 'text-emerald-400' }
+  if (stdLap < 9.5) return { label: 'MEDIUM', cls: 'text-amber-300' }
+  return { label: 'CHAOTIC (HIGH STD)', cls: 'text-red-400' }
+}
+
 export default function CircuitExplorer({ circuits }) {
   const [selectedId, setSelectedId] = useState(circuits[0]?.circuitId)
   const [query, setQuery] = useState('')
@@ -67,7 +79,7 @@ export default function CircuitExplorer({ circuits }) {
               {circuits.map((c) => {
                 const { x, y } = project(c.lat, c.lng)
                 const isSel = selected && c.circuitId === selected.circuitId
-                const fill = c.mean_lap < 14 ? '#fb923c' : c.mean_lap <= 19 ? '#00d2be' : '#c084fc'
+                const fill = circuitDotColor(c.mean_lap)
                 return (
                   <g
                     key={c.circuitId}
@@ -131,8 +143,8 @@ export default function CircuitExplorer({ circuits }) {
                 </div>
                 <div className="bg-zinc-950/70 border border-zinc-800 rounded-xl p-3">
                   <div className="text-[10px] font-mono text-zinc-500 inline-flex items-center gap-1"><Repeat className="w-3 h-3" /> PREDICTABILITY</div>
-                  <div className={`font-mono text-sm font-black mt-1 ${selected.std_lap < 6 ? 'text-emerald-400' : selected.std_lap < 9.5 ? 'text-amber-300' : 'text-red-400'}`}>
-                    {selected.std_lap < 6 ? 'HIGH (TIGHT)' : selected.std_lap < 9.5 ? 'MEDIUM' : 'CHAOTIC (HIGH STD)'}
+                  <div className={`font-mono text-sm font-black mt-1 ${predictabilityMeta(selected.std_lap).cls}`}>
+                    {predictabilityMeta(selected.std_lap).label}
                   </div>
                   <div className="text-[11px] font-mono text-zinc-400">median L{selected.median_lap}</div>
                 </div>

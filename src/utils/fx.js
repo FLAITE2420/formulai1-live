@@ -1,4 +1,10 @@
-// Lightweight Web Audio API synthesizer for F1 Arcade & Quiz feedback (zero external audio files)
+// Lightweight Web Audio API synthesizer + Web Crypto random helper (zero external audio files)
+
+export function secureRandom() {
+  const buf = new Uint32Array(1)
+  globalThis.crypto.getRandomValues(buf)
+  return buf[0] / 4294967296
+}
 
 let ctx = null
 let muted = false

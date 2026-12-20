@@ -2,6 +2,12 @@ import { useState } from 'react'
 import { Sparkles, CheckCircle2, XCircle, RotateCcw, Compass, Code2, Briefcase } from 'lucide-react'
 import { playCorrect, playWrong } from '../utils/fx.js'
 
+function quizButtonTone(isRight, isWrong, idleCls, rightCls = 'bg-emerald-500/20 border-emerald-400 text-white', wrongCls = 'bg-red-500/20 border-red-400 text-white') {
+  if (isRight) return rightCls
+  if (isWrong) return wrongCls
+  return idleCls
+}
+
 // ============================================================================
 // 1. TELEMETRY LAB MINI-GAME: "Data Detective" (HR/Marketing friendly cleaning)
 // ============================================================================
@@ -112,13 +118,7 @@ export function DataDetectiveGame() {
                   key={val}
                   onClick={() => choose(val)}
                   disabled={!!picked}
-                  className={`text-left p-3 rounded-xl border transition cursor-pointer ${
-                    isRight
-                      ? 'bg-emerald-500/20 border-emerald-400 text-white'
-                      : isWrong
-                        ? 'bg-red-500/20 border-red-400 text-white'
-                        : 'bg-zinc-950/70 border-zinc-800 hover:border-zinc-600 text-zinc-200'
-                  }`}
+                  className={`text-left p-3 rounded-xl border transition cursor-pointer ${quizButtonTone(isRight, isWrong, 'bg-zinc-950/70 border-zinc-800 hover:border-zinc-600 text-zinc-200')}`}
                 >
                   <div className="font-bold text-xs">{lbl}</div>
                   <div className="text-[11px] text-zinc-400 mt-0.5">{sub}</div>
@@ -233,13 +233,7 @@ export function CityDuelGame({ circuits, onHighlightCircuit }) {
                   key={side}
                   onClick={() => pick(side)}
                   disabled={!!picked}
-                  className={`text-left p-4 rounded-xl border transition cursor-pointer ${
-                    isRight
-                      ? 'bg-emerald-500/20 border-emerald-400 text-white'
-                      : isWrong
-                        ? 'bg-red-500/20 border-red-400 text-white'
-                        : 'bg-zinc-900/80 border-zinc-800 hover:border-purple-400 text-zinc-100'
-                  }`}
+                  className={`text-left p-4 rounded-xl border transition cursor-pointer ${quizButtonTone(isRight, isWrong, 'bg-zinc-900/80 border-zinc-800 hover:border-purple-400 text-zinc-100')}`}
                 >
                   <div className="font-black text-base">{opt.city}</div>
                   <div className="text-xs text-zinc-400 mt-1">{opt.hint}</div>
@@ -357,13 +351,7 @@ export function CodeTranslatorGame() {
                   key={opt}
                   onClick={() => choose(i)}
                   disabled={picked !== null}
-                  className={`w-full text-left px-4 py-2.5 rounded-xl border text-xs sm:text-sm transition cursor-pointer ${
-                    isRight
-                      ? 'bg-emerald-500/20 border-emerald-400 text-white font-semibold'
-                      : isWrong
-                        ? 'bg-red-500/20 border-red-400 text-white'
-                        : 'bg-zinc-900/70 border-zinc-800 hover:border-amber-400/60 text-zinc-200'
-                  }`}
+                  className={`w-full text-left px-4 py-2.5 rounded-xl border text-xs sm:text-sm transition cursor-pointer ${quizButtonTone(isRight, isWrong, 'bg-zinc-900/70 border-zinc-800 hover:border-amber-400/60 text-zinc-200', 'bg-emerald-500/20 border-emerald-400 text-white font-semibold')}`}
                 >
                   {opt}
                 </button>
@@ -455,13 +443,7 @@ export function HrRecruiterGame() {
                   key={n}
                   onClick={() => choose(n)}
                   disabled={!!picked}
-                  className={`py-2.5 rounded-xl border font-bold text-sm transition cursor-pointer ${
-                    isRight
-                      ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
-                      : isWrong
-                        ? 'bg-red-500/25 border-red-400 text-red-200'
-                        : 'bg-zinc-950 border-zinc-800 hover:border-[#e10600] text-zinc-200'
-                  }`}
+                  className={`py-2.5 rounded-xl border font-bold text-sm transition cursor-pointer ${quizButtonTone(isRight, isWrong, 'bg-zinc-950 border-zinc-800 hover:border-[#e10600] text-zinc-200', 'bg-emerald-500/25 border-emerald-400 text-emerald-200', 'bg-red-500/25 border-red-400 text-red-200')}`}
                 >
                   {n}
                 </button>
