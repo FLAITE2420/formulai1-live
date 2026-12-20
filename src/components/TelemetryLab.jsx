@@ -18,8 +18,16 @@ import { DataDetectiveGame } from './TabMiniGames.jsx'
 
 const ERA_META = {
   '2011-2013': { label: '2011–2013 · V8 High-Wear Pirelli', color: '#f97316' },
-  '2014-2021': { label: '2014–2021 · V6 Turbo-Hybrid', color: '#00d2be' },
-  '2022-2024': { label: '2022–2024 · Ground Effect 18"', color: '#a855f7' },
+  '2014-2021': { label: '2014–2021 · V6 Turbo-Hybrid', color: '#38bdf8' },
+  '2022-2024': { label: '2022–2024 · Ground Effect 18"', color: '#e11d1d' },
+}
+
+const CHART_TOOLTIP = {
+  backgroundColor: '#14161a',
+  borderColor: 'rgba(255, 255, 255, 0.12)',
+  borderRadius: 8,
+  fontSize: 12,
+  color: '#f3f4f6',
 }
 
 export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
@@ -30,7 +38,6 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
   const eraData = eras[selectedEra]
   const eraStats = excludeEarly ? eraData.strategic : eraData.all
 
-  // Build combined degradation series across all 3 eras (tyre_age 2..35)
   const degCombined = useMemo(() => {
     const map = {}
     for (const [eraKey, obj] of Object.entries(eras)) {
@@ -42,7 +49,6 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
     return Object.values(map).sort((a, b) => a.tyre_age - b.tyre_age)
   }, [eras])
 
-  // Compute flagged Safety Car laps dynamically from slider threshold
   const flaggedLaps = useMemo(
     () => safetyCarDemo.laps.filter((l) => l.sc_ratio > scThreshold).map((l) => l.lap),
     [safetyCarDemo, scThreshold],
@@ -51,22 +57,23 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
   return (
     <div className="space-y-6">
       <DataDetectiveGame />
-      {/* Row 1: Matias Era Switcher + Degradation */}
+
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        <div className="xl:col-span-7 f1-card rounded-2xl p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="xl:col-span-7 f1-card rounded-xl p-6 space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase text-[#00d2be]">
-                <Layers className="w-3.5 h-3.5" /> Notebook 02 §1 · Matias (Data Selection & Era)
+              <div className="inline-flex items-center gap-1.5 text-xs font-mono text-zinc-400">
+                <Layers className="w-4 h-4 text-zinc-400" strokeWidth={1.5} />
+                <span>Notebook 02 §1 · Matias (Data selection and era)</span>
               </div>
-              <h3 className="text-xl font-bold text-white mt-0.5">First Pit Stop Distribution by Era</h3>
+              <h3 className="text-lg font-semibold text-zinc-100 mt-1">First pit stop distribution by era</h3>
             </div>
-            <label className="inline-flex items-center gap-2 text-xs font-mono text-zinc-300 bg-zinc-900 border border-zinc-800 px-3 py-1.5 rounded-lg cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs font-mono text-zinc-300 bg-[#1b1e24] border border-white/[0.08] px-3 py-1.5 rounded-lg cursor-pointer">
               <input
                 type="checkbox"
                 checked={excludeEarly}
                 onChange={(e) => setExcludeEarly(e.target.checked)}
-                className="accent-[#e10600]"
+                className="accent-[#e11d1d]"
               />
               Exclude lap 1–2 non-strategic stops
             </label>
@@ -77,10 +84,10 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
               <button
                 key={k}
                 onClick={() => setSelectedEra(k)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-mono font-semibold border transition cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-mono font-medium border transition-colors cursor-pointer ${
                   selectedEra === k
-                    ? 'bg-white text-black border-white'
-                    : 'bg-zinc-900/70 text-zinc-300 border-zinc-800 hover:border-zinc-600'
+                    ? 'bg-[#f3f4f6] text-[#0d0e11] border-[#f3f4f6]'
+                    : 'bg-[#1b1e24] text-zinc-300 border-white/[0.08] hover:border-white/[0.18]'
                 }`}
               >
                 {meta.label}
@@ -90,14 +97,14 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
-              ['FIRST STOPS', eraStats.count.toLocaleString()],
-              ['MEAN LAP', eraStats.mean],
-              ['MEDIAN LAP', eraStats.median],
-              ['STD DEV', `±${eraStats.std}`],
+              ['First stops', eraStats.count.toLocaleString()],
+              ['Mean lap', eraStats.mean],
+              ['Median lap', eraStats.median],
+              ['Std dev', `±${eraStats.std}`],
             ].map(([label, val]) => (
-              <div key={label} className="bg-zinc-900/80 border border-zinc-800 rounded-xl p-3">
-                <div className="text-[10px] font-mono text-zinc-500">{label}</div>
-                <div className="font-mono text-xl font-black text-white mt-0.5">{val}</div>
+              <div key={label} className="bg-[#1b1e24] border border-white/[0.08] rounded-lg p-3">
+                <div className="text-xs font-mono text-zinc-400">{label}</div>
+                <div className="font-mono text-lg font-semibold text-zinc-100 tabular-nums mt-0.5">{val}</div>
               </div>
             ))}
           </div>
@@ -105,74 +112,82 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={eraData.histogram}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1f2433" />
-                <XAxis dataKey="bin" tick={{ fill: '#9ca3af', fontSize: 10 }} interval={1} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#22252e" />
+                <XAxis dataKey="bin" tick={{ fill: '#9ca3af', fontSize: 11 }} interval={1} />
                 <YAxis tick={{ fill: '#9ca3af', fontSize: 11 }} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#0e111a', borderColor: '#272c3d', borderRadius: 10, fontSize: 12 }}
-                />
+                <Tooltip contentStyle={CHART_TOOLTIP} />
                 <Bar
                   dataKey={excludeEarly ? 'strategic' : 'all'}
                   name="First pit stops"
                   fill={ERA_META[selectedEra].color}
-                  radius={[4, 4, 0, 0]}
+                  radius={[3, 3, 0, 0]}
                 />
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <p className="text-xs text-zinc-400">
-            Notice the <strong className="text-zinc-200">~3.7-lap shift</strong> from 2011–2013 (strategic mean 15.3) to 2014–2024 (19.0–19.1). That is why we keep all Pirelli seasons and add <code className="text-teal-300">era</code> as a feature instead of dropping 26% of our races.
+
+          <p className="text-xs text-zinc-400 leading-relaxed">
+            There is a <span className="text-zinc-200 font-medium">~3.7-lap shift</span> from 2011–2013 (strategic mean 15.3) to 2014–2024 (19.0–19.1). Keeping all Pirelli seasons and encoding <code className="text-zinc-200">era</code> as a feature preserves 26% of our races while accounting for regulation changes.
           </p>
         </div>
 
-        {/* Matias 3B: Tyre degradation vs Fuel burn */}
-        <div className="xl:col-span-5 f1-card rounded-2xl p-6 space-y-4">
+        <div className="xl:col-span-5 f1-card rounded-xl p-6 space-y-4">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase text-purple-400">
-              <Activity className="w-3.5 h-3.5" /> Notebook 01 §3B · Matias (Tyre Degradation)
+            <div className="inline-flex items-center gap-1.5 text-xs font-mono text-zinc-400">
+              <Activity className="w-4 h-4 text-zinc-400" strokeWidth={1.5} />
+              <span>Notebook 01 §3B · Matias (Tyre degradation)</span>
             </div>
-            <h3 className="text-xl font-bold text-white mt-0.5">Fuel Burn vs Tyre Age</h3>
-            <p className="text-xs text-zinc-400 mt-1">
-              Median relative lap time (lap / driver race median) across tyre age on clean laps (&lt;1.07×). Laps actually get <em>faster</em> as fuel burns off (~0.03 s/kg), hiding tyre wear!
+            <h3 className="text-lg font-semibold text-zinc-100 mt-1">Fuel burn vs tyre age</h3>
+            <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+              Median relative lap time (lap / driver race median) across tyre age on clean laps (&lt;1.07x). Laps get faster as fuel burns off (~0.03 s/kg), masking raw tyre wear.
             </p>
           </div>
+
           <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={degCombined}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1f2433" />
-                <XAxis dataKey="tyre_age" type="number" domain={[2, 35]} allowDecimals={false} tick={{ fill: '#9ca3af', fontSize: 11 }} label={{ value: 'Tyre age (laps)', position: 'insideBottom', offset: -2, fill: '#6b7280', fontSize: 11 }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#22252e" />
+                <XAxis
+                  dataKey="tyre_age"
+                  type="number"
+                  domain={[2, 35]}
+                  allowDecimals={false}
+                  tick={{ fill: '#9ca3af', fontSize: 11 }}
+                  label={{ value: 'Tyre age (laps)', position: 'insideBottom', offset: -2, fill: '#6b7280', fontSize: 11 }}
+                />
                 <YAxis domain={[0.985, 1.008]} tick={{ fill: '#9ca3af', fontSize: 11 }} />
-                <Tooltip contentStyle={{ backgroundColor: '#0e111a', borderColor: '#272c3d', borderRadius: 10, fontSize: 12 }} />
+                <Tooltip contentStyle={CHART_TOOLTIP} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <ReferenceLine y={1} stroke="#52525b" strokeDasharray="4 4" />
                 <Line type="monotone" dataKey="2011-2013" stroke="#f97316" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="2014-2021" stroke="#00d2be" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="2022-2024" stroke="#a855f7" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="2014-2021" stroke="#38bdf8" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="2022-2024" stroke="#e11d1d" strokeWidth={2} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
-          <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3 text-xs text-zinc-300">
-            <strong className="text-purple-300">Model takeaway:</strong> Raw lap times require <strong>fuel-correction</strong> before computing tyre-degradation slope features in Notebook 03/04.
+
+          <div className="bg-[#1b1e24] border border-white/[0.08] rounded-lg p-3 text-xs text-zinc-300 leading-relaxed">
+            <span className="text-zinc-100 font-medium">Model takeaway:</span> Raw lap times need fuel correction before computing tyre-degradation slope features in Notebooks 03 and 04.
           </div>
         </div>
       </div>
 
-      {/* Row 2: Jaime's Interactive Safety Car Slider */}
-      <div className="f1-card rounded-2xl p-6 space-y-4">
+      <div className="f1-card rounded-xl p-6 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase text-amber-400">
-              <Sliders className="w-3.5 h-3.5" /> Notebook 02 §3 · Jaime (Live Safety Car Detector)
+            <div className="inline-flex items-center gap-1.5 text-xs font-mono text-zinc-400">
+              <Sliders className="w-4 h-4 text-zinc-400" strokeWidth={1.5} />
+              <span>Notebook 02 §3 · Jaime (Safety Car detector)</span>
             </div>
-            <h3 className="text-xl font-bold text-white mt-0.5">{safetyCarDemo.race} — VER vs HAM vs PER</h3>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Drag the <code className="text-amber-300">sc_ratio</code> threshold slider (lap median ÷ race median) to see how our detector catches the Lap 36 VSC and Lap 53–56 Safety Car.
+            <h3 className="text-lg font-semibold text-zinc-100 mt-1">{safetyCarDemo.race} — VER vs HAM vs PER</h3>
+            <p className="text-xs text-zinc-400 mt-1">
+              Adjust the <code className="text-zinc-200">sc_ratio</code> threshold (lap median / race median) to inspect how the rule flags the Lap 36 VSC and Lap 53–56 Safety Car.
             </p>
           </div>
-          <div className="bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3 min-w-[260px]">
+          <div className="bg-[#1b1e24] border border-white/[0.08] rounded-lg px-4 py-3 min-w-[260px]">
             <div className="flex items-center justify-between text-xs font-mono mb-1.5">
-              <span className="text-zinc-400">SC THRESHOLD</span>
-              <span className="text-amber-400 font-bold text-sm">{scThreshold.toFixed(2)}×</span>
+              <span className="text-zinc-400">SC threshold</span>
+              <span className="text-amber-400 font-semibold text-sm tabular-nums">{scThreshold.toFixed(2)}x</span>
             </div>
             <input
               type="range"
@@ -184,8 +199,9 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
               onChange={(e) => setScThreshold(Number(e.target.value))}
               className="w-full accent-amber-400 cursor-pointer"
             />
-            <div className="text-[11px] font-mono text-zinc-400 mt-1">
-              Flagged laps ({flaggedLaps.length}): <span className="text-amber-300">{flaggedLaps.length ? flaggedLaps.join(', ') : 'none'}</span>
+            <div className="text-xs font-mono text-zinc-400 mt-1 tabular-nums">
+              Flagged laps ({flaggedLaps.length}):{' '}
+              <span className="text-amber-300">{flaggedLaps.length ? flaggedLaps.join(', ') : 'none'}</span>
             </div>
           </div>
         </div>
@@ -193,45 +209,51 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
         <div className="h-72">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={safetyCarDemo.laps}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1f2433" />
-              <XAxis dataKey="lap" type="number" domain={[1, safetyCarDemo.laps.length || 58]} allowDecimals={false} tick={{ fill: '#9ca3af', fontSize: 11 }} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#22252e" />
+              <XAxis
+                dataKey="lap"
+                type="number"
+                domain={[1, safetyCarDemo.laps.length || 58]}
+                allowDecimals={false}
+                tick={{ fill: '#9ca3af', fontSize: 11 }}
+              />
               <YAxis domain={[80, 140]} allowDataOverflow tick={{ fill: '#9ca3af', fontSize: 11 }} unit="s" />
-              <Tooltip contentStyle={{ backgroundColor: '#0e111a', borderColor: '#272c3d', borderRadius: 10, fontSize: 12 }} />
+              <Tooltip contentStyle={CHART_TOOLTIP} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
               {flaggedLaps.map((lap) => (
                 <ReferenceArea key={lap} x1={lap - 0.5} x2={lap + 0.5} fill="#f59e0b" fillOpacity={0.22} />
               ))}
-              <Line type="monotone" dataKey="VER" name="VER (Red Bull)" stroke="#3b82f6" strokeWidth={2} dot={false} />
-              <Line type="monotone" dataKey="HAM" name="HAM (Mercedes)" stroke="#00d2be" strokeWidth={2} dot={false} />
+              <Line type="monotone" dataKey="VER" name="VER (Red Bull)" stroke="#38bdf8" strokeWidth={2} dot={false} />
+              <Line type="monotone" dataKey="HAM" name="HAM (Mercedes)" stroke="#34d399" strokeWidth={2} dot={false} />
               <Line type="monotone" dataKey="PER" name="PER (Red Bull)" stroke="#f97316" strokeWidth={1.6} dot={false} />
             </LineChart>
           </ResponsiveContainer>
         </div>
       </div>
 
-      {/* Row 3: Chain of Evidence Funnel */}
-      <div className="f1-card rounded-2xl p-6 space-y-4">
+      <div className="f1-card rounded-xl p-6 space-y-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase text-[#e10600]">
-            <Filter className="w-3.5 h-3.5" /> Chain of Evidence · cleaning_log Pipeline
+          <div className="inline-flex items-center gap-1.5 text-xs font-mono text-zinc-400">
+            <Filter className="w-4 h-4 text-zinc-400" strokeWidth={1.5} />
+            <span>Chain of evidence · cleaning_log pipeline</span>
           </div>
-          <h3 className="text-xl font-bold text-white mt-0.5">From Raw Ergast CSVs to Clean Stints</h3>
+          <h3 className="text-lg font-semibold text-zinc-100 mt-1">From raw Ergast CSVs to clean stints</h3>
         </div>
-        <div className="space-y-3">
+        <div className="space-y-3.5">
           {funnel.map((step, i) => {
             const pct = Math.max(8, Math.round((step.rows / (funnel[0]?.rows || 1)) * 100))
             return (
-              <div key={step.stage} className="space-y-1">
+              <div key={step.stage} className="space-y-1.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                  <span className="font-semibold text-zinc-100">
-                    <span className="font-mono text-xs text-[#e10600] mr-2">0{i + 1}</span>
+                  <span className="font-medium text-zinc-100">
+                    <span className="font-mono text-xs text-zinc-500 mr-2 tabular-nums">0{i + 1}</span>
                     {step.stage}
                   </span>
-                  <span className="font-mono font-bold text-white">{step.rows.toLocaleString()}</span>
+                  <span className="font-mono font-semibold text-zinc-100 tabular-nums">{step.rows.toLocaleString()}</span>
                 </div>
-                <div className="h-2.5 bg-zinc-900 rounded-full overflow-hidden border border-zinc-800">
+                <div className="h-2 bg-[#0d0e11] rounded-full overflow-hidden border border-white/[0.06]">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#e10600] via-amber-500 to-[#00d2be]"
+                    className="h-full rounded-full bg-zinc-300 transition-[width] duration-200"
                     style={{ width: `${pct}%` }}
                   />
                 </div>
