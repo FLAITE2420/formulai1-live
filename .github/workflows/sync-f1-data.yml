@@ -20,6 +20,7 @@ jobs:
         with:
           repository: JaimeMarcosVives/formulai1-pitstop
           path: _upstream
+          fetch-depth: 20
 
       - name: Set up Python
         uses: actions/setup-python@v5
