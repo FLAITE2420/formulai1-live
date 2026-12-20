@@ -94,8 +94,18 @@ function HyperNeon3DRace() {
     }
     const kd = onKey(true)
     const ku = onKey(false)
+    const clearKeys = () => {
+      keysRef.current = { up: false, down: false, left: false, right: false, boost: false }
+    }
+    const pauseRace = () => {
+      clearKeys()
+      if (stateRef.current) stateRef.current.running = false
+    }
     window.addEventListener('keydown', kd)
     window.addEventListener('keyup', ku)
+    window.addEventListener('blur', clearKeys)
+    document.addEventListener('visibilitychange', clearKeys)
+    window.addEventListener('f1-pitcrew-start', pauseRace)
 
     let raf = 0
     let lastTs = performance.now()
@@ -638,6 +648,9 @@ function HyperNeon3DRace() {
       cancelAnimationFrame(raf)
       window.removeEventListener('keydown', kd)
       window.removeEventListener('keyup', ku)
+      window.removeEventListener('blur', clearKeys)
+      document.removeEventListener('visibilitychange', clearKeys)
+      window.removeEventListener('f1-pitcrew-start', pauseRace)
     }
   }, [])
 
@@ -784,16 +797,25 @@ function PitCrewChallenge() {
   const [fumble, setFumble] = useState(false)
   const startRef = useRef(0)
   const timerRef = useRef(null)
+  const timeoutsRef = useRef([])
+
+  const scheduleTimeout = (fn, ms) => {
+    const id = setTimeout(fn, ms)
+    timeoutsRef.current.push(id)
+  }
 
   const stopClock = () => {
     if (timerRef.current) {
       clearInterval(timerRef.current)
       timerRef.current = null
     }
+    timeoutsRef.current.forEach(clearTimeout)
+    timeoutsRef.current = []
   }
 
   const startStop = () => {
     stopClock()
+    window.dispatchEvent(new Event('f1-pitcrew-start'))
     const shuffled = WHEELS.map((w) => w.id)
     for (let i = shuffled.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1))
@@ -802,6 +824,7 @@ function PitCrewChallenge() {
     setOrder(shuffled)
     setStep(0)
     setElapsedMs(0)
+    setBurstWheel(null)
     setFumble(false)
     setPhase('changing')
     startRef.current = performance.now()
@@ -815,7 +838,7 @@ function PitCrewChallenge() {
     if (wheelId === order[step]) {
       playAirGun()
       setBurstWheel(wheelId)
-      setTimeout(() => setBurstWheel(null), 260)
+      scheduleTimeout(() => setBurstWheel(null), 260)
       const next = step + 1
       setStep(next)
       if (next === order.length) {
@@ -824,7 +847,7 @@ function PitCrewChallenge() {
     } else {
       playWrong()
       setFumble(true)
-      setTimeout(() => setFumble(false), 350)
+      scheduleTimeout(() => setFumble(false), 350)
       startRef.current -= 500
     }
   }
@@ -837,7 +860,7 @@ function PitCrewChallenge() {
     setPhase('done')
     setBestMs((b) => (b === null || total < b ? total : b))
     playLaunch()
-    if (total < 3200) setTimeout(() => playCorrect(), 180)
+    if (total < 3200) scheduleTimeout(() => playCorrect(), 180)
   }
 
   useEffect(() => {

@@ -184,7 +184,13 @@ export default function CircuitExplorer({ circuits }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800/60">
-              {filtered.map((c) => {
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-6 text-center text-xs font-mono text-zinc-500">
+                    No circuits match “{query}”.
+                  </td>
+                </tr>
+              ) : filtered.map((c) => {
                 const active = selected?.circuitId === c.circuitId
                 return (
                   <tr

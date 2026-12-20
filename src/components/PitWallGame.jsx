@@ -186,7 +186,7 @@ export default function PitWallGame({ races, summary }) {
                   className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 transition-all duration-300 z-10 flex flex-col items-center"
                   style={{ left: `${progressPct}%` }}
                 >
-                  <span className="text-base leading-none">🏎️</span>
+                  <span className="text-base leading-none inline-block -scale-x-100">🏎️</span>
                 </div>
                 {/* Baseline + Actual markers when revealed */}
                 {revealed && (

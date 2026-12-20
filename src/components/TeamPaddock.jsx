@@ -109,16 +109,14 @@ export default function TeamPaddock({ sourceRepo, initialCommits }) {
                   </div>
                 </div>
               </div>
-              {c.url && (
-                <a
-                  href={c.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs font-mono text-zinc-400 hover:text-white shrink-0 inline-flex items-center gap-1"
-                >
-                  diff <ExternalLink className="w-3 h-3" />
-                </a>
-              )}
+              <a
+                href={c.url || `https://github.com/${sourceRepo}/commit/${c.hash}`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs font-mono text-zinc-400 hover:text-white shrink-0 inline-flex items-center gap-1"
+              >
+                diff <ExternalLink className="w-3 h-3" />
+              </a>
             </div>
           ))}
         </div>

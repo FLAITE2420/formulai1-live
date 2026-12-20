@@ -140,7 +140,7 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={degCombined}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#1f2433" />
-                <XAxis dataKey="tyre_age" tick={{ fill: '#9ca3af', fontSize: 11 }} label={{ value: 'Tyre age (laps)', position: 'insideBottom', offset: -2, fill: '#6b7280', fontSize: 11 }} />
+                <XAxis dataKey="tyre_age" type="number" domain={[2, 35]} allowDecimals={false} tick={{ fill: '#9ca3af', fontSize: 11 }} label={{ value: 'Tyre age (laps)', position: 'insideBottom', offset: -2, fill: '#6b7280', fontSize: 11 }} />
                 <YAxis domain={[0.985, 1.008]} tick={{ fill: '#9ca3af', fontSize: 11 }} />
                 <Tooltip contentStyle={{ backgroundColor: '#0e111a', borderColor: '#272c3d', borderRadius: 10, fontSize: 12 }} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -193,8 +193,8 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={safetyCarDemo.laps}>
               <CartesianGrid strokeDasharray="3 3" stroke="#1f2433" />
-              <XAxis dataKey="lap" tick={{ fill: '#9ca3af', fontSize: 11 }} />
-              <YAxis domain={[84, 145]} tick={{ fill: '#9ca3af', fontSize: 11 }} unit="s" />
+              <XAxis dataKey="lap" type="number" domain={[1, safetyCarDemo.laps.length || 58]} allowDecimals={false} tick={{ fill: '#9ca3af', fontSize: 11 }} />
+              <YAxis domain={[80, 140]} allowDataOverflow tick={{ fill: '#9ca3af', fontSize: 11 }} unit="s" />
               <Tooltip contentStyle={{ backgroundColor: '#0e111a', borderColor: '#272c3d', borderRadius: 10, fontSize: 12 }} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
               {flaggedLaps.map((lap) => (
@@ -218,7 +218,7 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
         </div>
         <div className="space-y-3">
           {funnel.map((step, i) => {
-            const pct = Math.max(8, Math.round((step.rows / funnel[0].rows) * 100))
+            const pct = Math.max(8, Math.round((step.rows / (funnel[0]?.rows || 1)) * 100))
             return (
               <div key={step.stage} className="space-y-1">
                 <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
