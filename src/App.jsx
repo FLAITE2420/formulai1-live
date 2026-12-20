@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Component, useEffect, useState } from 'react'
 import { Flag, Activity, Globe2, BookOpen, Users, Radio, Gamepad2, Volume2, VolumeX, Sparkles } from 'lucide-react'
 import NeuralBackdrop from './components/NeuralBackdrop.jsx'
 import PitWallGame from './components/PitWallGame.jsx'
@@ -18,6 +18,37 @@ const TABS = [
   { id: 'paddock', label: 'Team Paddock', icon: Users },
 ]
 
+class TabErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { hasError: false }
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true }
+  }
+  componentDidUpdate(prevProps) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false })
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="f1-card rounded-2xl p-6 text-center space-y-3">
+          <div className="font-mono text-sm text-amber-300">Something glitched in this panel.</div>
+          <button
+            onClick={() => this.setState({ hasError: false })}
+            className="neon-btn px-4 py-2 rounded-xl text-xs font-mono font-bold text-white cursor-pointer"
+          >
+            Reload Panel
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 export default function App() {
   const [data, setData] = useState(null)
   const [tab, setTab] = useState('arcade')
@@ -25,21 +56,32 @@ export default function App() {
   const [hyperMode, setHyperMode] = useState(true)
   const [soundOn, setSoundOn] = useState(true)
 
+  const [reloadTick, setReloadTick] = useState(0)
+
   useEffect(() => {
     setSoundMuted(!soundOn)
   }, [soundOn])
 
   useEffect(() => {
+    let active = true
+    setErr(null)
     fetch('/data/f1_dashboard.json')
-      .then((r) => (r.ok ? r.json() : Promise.reject('Could not load F1 telemetry JSON')))
-      .then(setData)
-      .catch((e) => setErr(String(e)))
-  }, [])
+      .then((r) => (r.ok ? r.json() : Promise.reject(`HTTP ${r.status} loading telemetry JSON`)))
+      .then((d) => { if (active) setData(d) })
+      .catch((e) => { if (active) setErr(String(e)) })
+    return () => { active = false }
+  }, [reloadTick])
 
   if (err) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6 text-red-400 font-mono">
-        Error: {err}
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
+        <div className="text-red-400 font-mono text-sm">Error: {err}</div>
+        <button
+          onClick={() => setReloadTick((n) => n + 1)}
+          className="neon-btn px-5 py-2.5 rounded-xl text-xs font-mono font-bold text-white cursor-pointer"
+        >
+          Retry Telemetry Connection
+        </button>
       </div>
     )
   }
@@ -83,11 +125,12 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <nav className="flex flex-wrap gap-1.5">
+            <nav aria-label="Main sections" className="flex flex-wrap gap-1.5">
               {TABS.map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
                   onClick={() => setTab(id)}
+                  aria-current={tab === id ? 'page' : undefined}
                   className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                     tab === id
                       ? 'neon-btn text-white'
@@ -103,6 +146,8 @@ export default function App() {
             <button
               onClick={() => setSoundOn((v) => !v)}
               title="Toggle F1 Sound Effects"
+              aria-label={soundOn ? 'Mute F1 sound effects' : 'Enable F1 sound effects'}
+              aria-pressed={soundOn}
               className={`p-2 rounded-xl border text-xs cursor-pointer transition ${
                 soundOn
                   ? 'bg-[#00f5d4]/15 border-[#00f5d4]/50 text-[#00f5d4]'
@@ -114,6 +159,8 @@ export default function App() {
             <button
               onClick={() => setHyperMode((v) => !v)}
               title="Toggle Psychedelic Hyper-Lights"
+              aria-label={hyperMode ? 'Reduce background lights' : 'Enable psychedelic hyper-lights'}
+              aria-pressed={hyperMode}
               className={`p-2 rounded-xl border text-xs cursor-pointer transition ${
                 hyperMode
                   ? 'bg-[#ff007f]/20 border-[#ff007f]/60 text-[#ff47b6]'
@@ -164,14 +211,16 @@ export default function App() {
         </section>
 
         {/* Active View */}
-        {tab === 'arcade' && <F1Arcade />}
-        {tab === 'game' && <PitWallGame races={data.game_races} summary={summary} />}
-        {tab === 'telemetry' && (
-          <TelemetryLab eras={data.eras} safetyCarDemo={data.safety_car_demo} funnel={data.funnel} />
-        )}
-        {tab === 'circuits' && <CircuitExplorer circuits={data.circuits} />}
-        {tab === 'notebooks' && <NotebookViewer notebooks={data.notebooks} sourceRepo={data.source_repo} />}
-        {tab === 'paddock' && <TeamPaddock sourceRepo={data.source_repo} initialCommits={data.team_commits} />}
+        <TabErrorBoundary resetKey={tab}>
+          {tab === 'arcade' && <F1Arcade />}
+          {tab === 'game' && <PitWallGame races={data.game_races} summary={summary} />}
+          {tab === 'telemetry' && (
+            <TelemetryLab eras={data.eras} safetyCarDemo={data.safety_car_demo} funnel={data.funnel} />
+          )}
+          {tab === 'circuits' && <CircuitExplorer circuits={data.circuits} />}
+          {tab === 'notebooks' && <NotebookViewer notebooks={data.notebooks} sourceRepo={data.source_repo} />}
+          {tab === 'paddock' && <TeamPaddock sourceRepo={data.source_repo} initialCommits={data.team_commits} />}
+        </TabErrorBoundary>
       </main>
 
       {/* Footer */}

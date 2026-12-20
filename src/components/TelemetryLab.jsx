@@ -88,7 +88,7 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
             ))}
           </div>
 
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
               ['FIRST STOPS', eraStats.count.toLocaleString()],
               ['MEAN LAP', eraStats.mean],
@@ -176,6 +176,7 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
             </div>
             <input
               type="range"
+              aria-label="Safety Car detection threshold ratio"
               min={1.02}
               max={1.35}
               step={0.01}

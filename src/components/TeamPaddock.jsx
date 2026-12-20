@@ -105,7 +105,7 @@ export default function TeamPaddock({ sourceRepo, initialCommits }) {
                 <div>
                   <div className="text-sm font-medium text-zinc-100">{c.message}</div>
                   <div className="text-xs text-zinc-500 font-mono mt-0.5">
-                    {c.author} · {c.date ? new Date(c.date).toLocaleString() : ''}
+                    {c.author} · {(() => { const d = c.date ? new Date(c.date) : null; return d && !Number.isNaN(d.getTime()) ? d.toLocaleString() : '' })()}
                   </div>
                 </div>
               </div>

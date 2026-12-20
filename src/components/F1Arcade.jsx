@@ -2,6 +2,22 @@ import { useEffect, useRef, useState } from 'react'
 import { Gamepad2, Wrench, RotateCcw, Trophy, AlertTriangle, Zap, Flame } from 'lucide-react'
 import { playAirGun, playCorrect, playLaunch, playPitPortal, playWrong } from '../utils/fx.js'
 
+// Safari <16 safe rounded-rect helper
+function drawRoundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath()
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, r)
+  } else {
+    const rr = Math.min(r, w / 2, h / 2)
+    ctx.moveTo(x + rr, y)
+    ctx.arcTo(x + w, y, x + w, y + h, rr)
+    ctx.arcTo(x + w, y + h, x, y + h, rr)
+    ctx.arcTo(x, y + h, x, y, rr)
+    ctx.arcTo(x, y, x + w, y, rr)
+    ctx.closePath()
+  }
+}
+
 // ============================================================================
 // MINIGAME 1: 3D HYPER-NEON F1 GRAND PRIX (Pseudo-3D OutRun/F-Zero 60fps Engine)
 // ============================================================================
@@ -86,7 +102,12 @@ function HyperNeon3DRace() {
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
         if (stateRef.current?.running) e.preventDefault()
       }
-      if (k === 'w' || k === 'arrowup') keysRef.current.up = down
+      if (k === 'w' || k === 'arrowup') {
+        keysRef.current.up = down
+        if (down && stateRef.current && !stateRef.current.running && !stateRef.current.finished) {
+          initRace(true)
+        }
+      }
       if (k === 's' || k === 'arrowdown') keysRef.current.down = down
       if (k === 'a' || k === 'arrowleft') keysRef.current.left = down
       if (k === 'd' || k === 'arrowright') keysRef.current.right = down
@@ -337,8 +358,7 @@ function HyperNeon3DRace() {
         ctx.fillStyle = 'rgba(0, 245, 212, 0.2)'
         ctx.strokeStyle = '#00f5d4'
         ctx.lineWidth = 2
-        ctx.beginPath()
-        ctx.roundRect(W - 228, 16, 212, 34, 10)
+        drawRoundRect(ctx, W - 228, 16, 212, 34, 10)
         ctx.fill()
         ctx.stroke()
         ctx.fillStyle = '#00f5d4'
@@ -353,8 +373,7 @@ function HyperNeon3DRace() {
         ctx.fillStyle = 'rgba(245, 158, 11, 0.28)'
         ctx.strokeStyle = '#fbbf24'
         ctx.lineWidth = 2
-        ctx.beginPath()
-        ctx.roundRect(16, 16, 230, 34, 10)
+        drawRoundRect(ctx, 16, 16, 230, 34, 10)
         ctx.fill()
         ctx.stroke()
         ctx.fillStyle = '#fde68a'
@@ -402,8 +421,8 @@ function HyperNeon3DRace() {
       ctx.lineWidth = 3
       ctx.shadowColor = tyreGlow
       ctx.shadowBlur = 14
-      ctx.beginPath(); ctx.roundRect(-66, -12, 26, 44, 6); ctx.fill(); ctx.stroke()
-      ctx.beginPath(); ctx.roundRect(40, -12, 26, 44, 6); ctx.fill(); ctx.stroke()
+      drawRoundRect(ctx, -66, -12, 26, 44, 6); ctx.fill(); ctx.stroke()
+      drawRoundRect(ctx, 40, -12, 26, 44, 6); ctx.fill(); ctx.stroke()
       ctx.restore()
 
       // Main chassis & sidepods
@@ -437,8 +456,7 @@ function HyperNeon3DRace() {
       ctx.lineWidth = 2
       ctx.shadowColor = keysRef.current.boost ? '#00f5d4' : '#ff007f'
       ctx.shadowBlur = keysRef.current.boost ? 20 : 10
-      ctx.beginPath()
-      ctx.roundRect(-52, -32, 104, 14, 4)
+      drawRoundRect(ctx, -52, -32, 104, 14, 4)
       ctx.fill()
       ctx.stroke()
       ctx.restore()
@@ -504,6 +522,7 @@ function HyperNeon3DRace() {
         if (s.pitFreeze > 0) {
           s.pitFreeze -= dt
           s.speed = 65
+          s.dist += 45 * dt
           if (s.pitFreeze <= 0) {
             s.tyre = 100
             s.pitStops += 1
@@ -574,7 +593,7 @@ function HyperNeon3DRace() {
           for (const r of s.rivals) {
             r.z += (s.safetyCar ? 105 : 155) * dt
             const rel = ((r.z - s.dist) % LAP_DIST + LAP_DIST) % LAP_DIST
-            if (rel > LAP_DIST - 25 && !r.passed && s.speed > 180) {
+            if (rel > LAP_DIST - 25 && !r.passed && s.speed > 100) {
               r.passed = true
               s.overtakes += 1
               s.flashColor = '#a855f7'
@@ -781,10 +800,10 @@ function HyperNeon3DRace() {
 // MINIGAME 2: 3D HOLOGRAPHIC PIT CREW 2.0s CHALLENGE (Air-Gun SFX + Sparks!)
 // ============================================================================
 const WHEELS = [
-  { id: 'FL', label: 'Front Left', keyHint: 'Q', pos: 'top-4 left-4' },
-  { id: 'FR', label: 'Front Right', keyHint: 'E', pos: 'top-4 right-4' },
-  { id: 'RL', label: 'Rear Left', keyHint: 'A', pos: 'bottom-4 left-4' },
-  { id: 'RR', label: 'Rear Right', keyHint: 'D', pos: 'bottom-4 right-4' },
+  { id: 'FL', label: 'Front Left', keyHint: 'Q', pos: 'top-3 left-2.5 sm:top-4 sm:left-4' },
+  { id: 'FR', label: 'Front Right', keyHint: 'E', pos: 'top-3 right-2.5 sm:top-4 sm:right-4' },
+  { id: 'RL', label: 'Rear Left', keyHint: 'A', pos: 'bottom-3 left-2.5 sm:bottom-4 sm:left-4' },
+  { id: 'RR', label: 'Rear Right', keyHint: 'D', pos: 'bottom-3 right-2.5 sm:bottom-4 sm:right-4' },
 ]
 
 function PitCrewChallenge() {
@@ -943,7 +962,7 @@ function PitCrewChallenge() {
           <div className="absolute inset-x-10 inset-y-6 border-2 border-dashed border-[#00f5d4]/40 rounded-xl pointer-events-none" />
 
           {/* Glowing 3D Overhead F1 Car */}
-          <div className={`relative w-28 h-48 rounded-t-full rounded-b-2xl border border-white/25 flex flex-col items-center justify-center transition-transform duration-300 ${
+          <div className={`relative w-20 sm:w-28 h-44 sm:h-48 rounded-t-full rounded-b-2xl border border-white/25 flex flex-col items-center justify-center transition-transform duration-300 ${
             phase === 'done' ? '-translate-y-48 opacity-30' : ''
           }`}
             style={{
@@ -966,7 +985,7 @@ function PitCrewChallenge() {
                 key={w.id}
                 onClick={() => hitWheel(w.id)}
                 disabled={phase !== 'changing'}
-                className={`absolute ${w.pos} w-28 sm:w-36 py-3 px-3 rounded-xl border-2 font-mono transition cursor-pointer ${
+                className={`absolute ${w.pos} w-24 sm:w-36 py-2.5 sm:py-3 px-2 sm:px-3 rounded-xl border-2 font-mono transition cursor-pointer ${
                   isBurst
                     ? 'bg-[#00f5d4] text-black border-white scale-115 shadow-[0_0_40px_#00f5d4]'
                     : isTarget

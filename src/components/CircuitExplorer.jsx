@@ -71,8 +71,12 @@ export default function CircuitExplorer({ circuits }) {
                 return (
                   <g
                     key={c.circuitId}
-                    className="cursor-pointer"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${c.name}, ${c.country}, mean first stop lap ${c.mean_lap}`}
+                    className="cursor-pointer focus:outline-none"
                     onClick={() => setSelectedId(c.circuitId)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedId(c.circuitId) } }}
                   >
                     {isSel && (
                       <circle cx={x} cy={y} r={14} fill="none" stroke="#e10600" strokeWidth="2">
@@ -145,6 +149,7 @@ export default function CircuitExplorer({ circuits }) {
             <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
+              aria-label="Search circuit or country"
               placeholder="Search circuit or country..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}

@@ -2,7 +2,6 @@
 """Export real F1 dataset metrics, telemetry demos, and Jupyter notebooks from formulai1-pitstop."""
 
 import argparse
-import datetime as dt
 import glob
 import json
 import os
@@ -32,13 +31,17 @@ def parse_status_table(md: str) -> list[dict]:
     rows = []
     for line in md.splitlines():
         m = re.match(r"^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([✅🟩🟨⬜–-]+)\s*\|$", line.strip())
-        if m and m.group(1).lower() != "section":
-            rows.append({
-                "section": m.group(1).strip(),
-                "owner": m.group(2).strip(),
-                "reviewer": m.group(3).strip(),
-                "status": m.group(4).strip(),
-            })
+        if not m:
+            continue
+        sec = m.group(1).strip()
+        if sec.lower() == "section" or set(sec) <= {"-", ":"}:
+            continue
+        rows.append({
+            "section": sec,
+            "owner": m.group(2).strip(),
+            "reviewer": m.group(3).strip(),
+            "status": m.group(4).strip(),
+        })
     return rows
 
 

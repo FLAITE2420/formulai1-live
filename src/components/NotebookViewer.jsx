@@ -10,7 +10,7 @@ const STATUS_STYLE = {
 }
 
 export default function NotebookViewer({ notebooks, sourceRepo }) {
-  const [nbIdx, setNbIdx] = useState(notebooks.length > 1 ? 1 : 0)
+  const [nbIdx, setNbIdx] = useState(Math.max(0, notebooks.length - 1))
   const [sectionFilter, setSectionFilter] = useState('ALL')
 
   const nb = notebooks[nbIdx] || notebooks[0]

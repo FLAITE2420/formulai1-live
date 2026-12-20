@@ -168,6 +168,7 @@ export default function PitWallGame({ races, summary }) {
 
               <input
                 type="range"
+                aria-label="Call your first pit stop lap"
                 min={3}
                 max={Math.min(50, race.race_laps - 3)}
                 value={guessLap}
