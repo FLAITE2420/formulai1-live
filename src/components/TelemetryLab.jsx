@@ -13,8 +13,41 @@ import {
   ReferenceLine,
   Legend,
 } from 'recharts'
-import { Sliders, Layers, Activity, Filter } from 'lucide-react'
+import { Sliders, Layers, Activity, Filter, BookMarked } from 'lucide-react'
 import { DataDetectiveGame } from './TabMiniGames.jsx'
+
+const RESEARCH_REFS = [
+  {
+    cite: 'Heilmeier, Graf & Lienkamp · IEEE ITSC (2018)',
+    title: 'A Race Simulation for Strategy Decisions in Circuit Motorsports',
+    applied: 'Fuel-mass lap-time improvement vs tyre degradation coupling (Notebook 01 §3B & 3D Pirelli physics).',
+  },
+  {
+    cite: 'Heilmeier et al. · Applied Sciences (2020)',
+    title: 'Virtual Strategy Engineer: Neural Networks for Race Strategy Decisions',
+    applied: 'Framing pit-window timing and Safety Car reactivity as an online ML decision problem.',
+  },
+  {
+    cite: 'Wexler et al. · IEEE TVCG (2019)',
+    title: 'The What-If Tool: Interactive Probing of Machine Learning Models',
+    applied: 'What-If feature sliders and analytic counterfactual readouts inside the ML Pit Co-Pilot.',
+  },
+  {
+    cite: 'Hohman et al. · ACM CHI (2019) & Bove et al. · ACM IUI (2022)',
+    title: 'Gamut & Contextual Local Feature Importance for Non-Experts',
+    applied: 'Signed diverging log-odds attribution bars paired with plain-language verdicts.',
+  },
+  {
+    cite: 'Victor (2011) & FIA/FOM Timing Ergonomics',
+    title: 'Explorable Explanations & Pit-Wall Visual Standards',
+    applied: 'Live Safety Car threshold slider, tabular-nums vertical timing tower, and Pirelli semantic color coding.',
+  },
+  {
+    cite: 'Sokolovsky · heydamir/unslop (CC BY 4.0)',
+    title: 'Unslop Interface Craft',
+    applied: 'Graphite instrument palette, IBM Plex typography, single accent discipline, zero decorative motion.',
+  },
+]
 
 const ERA_META = {
   '2011-2013': { label: '2011–2013 · V8 High-Wear Pirelli', color: '#f97316' },
@@ -261,6 +294,28 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
               </div>
             )
           })}
+        </div>
+      </div>
+
+      <div className="f1-card rounded-xl p-6 space-y-4">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-xs font-mono text-zinc-400">
+            <BookMarked className="w-4 h-4 text-zinc-400" strokeWidth={1.5} />
+            <span>Literature and interface methodology</span>
+          </div>
+          <h3 className="text-lg font-semibold text-zinc-100 mt-1">Research &amp; design provenance</h3>
+          <p className="text-xs text-zinc-400 mt-1">
+            Peer-reviewed motorsport strategy, explainable AI (XAI), and pit-wall ergonomics references directly informing this dashboard.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          {RESEARCH_REFS.map((ref) => (
+            <div key={ref.cite} className="bg-[#1b1e24] border border-white/[0.08] rounded-lg p-3.5 space-y-1.5">
+              <div className="font-mono text-[11px] text-zinc-400">{ref.cite}</div>
+              <div className="text-xs font-medium text-zinc-100 leading-snug">{ref.title}</div>
+              <p className="text-xs text-zinc-400 leading-relaxed">{ref.applied}</p>
+            </div>
+          ))}
         </div>
       </div>
     </div>
