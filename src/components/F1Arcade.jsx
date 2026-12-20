@@ -1,13 +1,56 @@
 import { useEffect, useRef, useState } from 'react'
-import { Gamepad2, Wrench, RotateCcw, Trophy, AlertTriangle, Zap, Flame } from 'lucide-react'
+import { Gamepad2, Wrench, RotateCcw, Trophy, AlertTriangle, Zap, Flame, Brain } from 'lucide-react'
 import { playAirGun, playCorrect, playLaunch, playPitPortal, playWrong, secureRandom } from '../utils/fx.js'
 
-const W = 760
-const H = 410
-const HORIZON = 168
+const W = 820
+const H = 430
+const HORIZON = 172
 const LAP_DIST = 1100
 const ROAD_SEG_LEN = 8
-const SLICES = 56
+const SLICES = 60
+
+// Live transparent ML Pit-Decision model: sigmoid(w^T x + w0)
+function computeMlPitSignal(tyre, fuel, safetyCar, lap, totalLaps, pitStops) {
+  const wearStress = (100 - tyre) / 100 // 0..0.95
+  const fuelGain = (100 - fuel) / 100 // lighter car = faster
+  const scBoost = safetyCar ? 1 : 0
+  const finalLapPenalty = lap >= totalLaps ? -2.2 : 0
+  const paceDeltaSec = Number((wearStress * 3.8 - fuelGain * 0.85).toFixed(2))
+
+  // Feature contributions (visible to user in real time!)
+  const wWear = wearStress * 4.6
+  const wSc = scBoost * (wearStress > 0.28 ? 2.1 : 0.45)
+  const wFuel = -fuelGain * 0.55
+  const wStint = pitStops === 0 && lap >= 2 ? 0.65 : -0.35
+  const logit = -2.35 + wWear + wSc + wFuel + wStint + finalLapPenalty
+  const prob = Math.round((1 / (1 + Math.exp(-logit))) * 100)
+
+  let call = 'STAY OUT — OPTIMAL PACE'
+  let tone = 'stay'
+  if (lap >= totalLaps) {
+    call = 'FINAL LAP — PUSH TO THE FLAG'
+    tone = 'stay'
+  } else if (prob >= 72) {
+    call = 'BOX THIS LAP! (ML OPTIMAL WINDOW)'
+    tone = 'box'
+  } else if (prob >= 45) {
+    call = 'PIT WINDOW OPENING SOON'
+    tone = 'warn'
+  }
+
+  return {
+    prob,
+    call,
+    tone,
+    paceDeltaSec,
+    factors: [
+      { name: 'Tyre Wear (x₁)', pct: Math.min(100, Math.round(wearStress * 100)), color: 'from-amber-400 to-red-500' },
+      { name: 'Safety Car (x₂)', pct: scBoost ? 100 : 0, color: 'from-amber-300 to-yellow-500' },
+      { name: 'Fuel Lightness (x₃)', pct: Math.min(100, Math.round(fuelGain * 100)), color: 'from-purple-400 to-pink-500' },
+      { name: 'Lap Window (x₄)', pct: Math.min(100, Math.round((lap / totalLaps) * 100)), color: 'from-[#00f5d4] to-sky-400' },
+    ],
+  }
+}
 
 function drawRoundRect(ctx, x, y, w, h, r) {
   ctx.beginPath()
@@ -48,9 +91,15 @@ function tyreBarClass(tyre) {
 
 function radioBannerClass(hud) {
   if (hud.safetyCar) return 'bg-amber-500/20 border-amber-400 text-amber-200'
-  if (hud.pitOpen) return 'bg-[#00f5d4]/15 border-[#00f5d4]/60 text-[#00f5d4]'
+  if (hud.ml.tone === 'box') return 'bg-[#00f5d4]/20 border-[#00f5d4] text-[#00f5d4]'
   if (hud.finished) return 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
   return 'bg-zinc-950/80 border-zinc-800 text-zinc-200'
+}
+
+function mlCallToneClass(tone) {
+  if (tone === 'box') return 'bg-[#00f5d4]/20 border-[#00f5d4] text-[#00f5d4] animate-pulse'
+  if (tone === 'warn') return 'bg-amber-500/20 border-amber-400 text-amber-200'
+  return 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
 }
 
 function drawSkyAndHorizon(ctx, s, nowMs) {
@@ -60,60 +109,60 @@ function drawSkyAndHorizon(ctx, s, nowMs) {
     sky.addColorStop(0.55, '#78350f')
     sky.addColorStop(1, '#f59e0b')
   } else {
-    sky.addColorStop(0, '#050412')
-    sky.addColorStop(0.5, '#1d0b3a')
-    sky.addColorStop(0.85, '#6b0f5e')
+    sky.addColorStop(0, '#04030e')
+    sky.addColorStop(0.48, '#1a0938')
+    sky.addColorStop(0.84, '#6b0f5e')
     sky.addColorStop(1, '#ff007f')
   }
   ctx.fillStyle = sky
   ctx.fillRect(0, 0, W, HORIZON + 2)
 
   ctx.fillStyle = '#ffffff'
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < 48; i++) {
     const sx = (((i * 197 + Math.floor(s.playerX * -30)) % W) + W) % W
-    const sy = (i * 53) % (HORIZON - 35)
-    ctx.globalAlpha = (0.4 + 0.6 * Math.sin(nowMs * 0.004 + i)) * 0.85
-    ctx.fillRect(sx, sy, (i % 3) + 1, (i % 3) + 1)
+    const sy = (i * 53) % (HORIZON - 36)
+    ctx.globalAlpha = (0.35 + 0.65 * Math.sin(nowMs * 0.004 + i)) * 0.9
+    ctx.fillRect(sx, sy, (i % 2) + 1.2, (i % 2) + 1.2)
   }
   ctx.globalAlpha = 1
 
-  const sunX = W * 0.5 - trackCurve(s.dist) * 48
-  const sunY = HORIZON - 24
-  const sunGrad = ctx.createLinearGradient(sunX, sunY - 58, sunX, sunY + 38)
+  const sunX = W * 0.5 - trackCurve(s.dist) * 52
+  const sunY = HORIZON - 26
+  const sunGrad = ctx.createLinearGradient(sunX, sunY - 60, sunX, sunY + 40)
   sunGrad.addColorStop(0, s.safetyCar ? '#fef08a' : '#fde047')
-  sunGrad.addColorStop(0.5, s.safetyCar ? '#f59e0b' : '#ff007f')
+  sunGrad.addColorStop(0.52, s.safetyCar ? '#f59e0b' : '#ff007f')
   sunGrad.addColorStop(1, s.safetyCar ? '#b45309' : '#7c3aed')
   ctx.save()
   ctx.beginPath()
-  ctx.arc(sunX, sunY, 56, 0, Math.PI * 2)
+  ctx.arc(sunX, sunY, 58, 0, Math.PI * 2)
   ctx.fillStyle = sunGrad
   ctx.shadowColor = s.safetyCar ? '#f59e0b' : '#ff007f'
-  ctx.shadowBlur = 32
+  ctx.shadowBlur = 34
   ctx.fill()
   ctx.restore()
 
-  ctx.fillStyle = s.safetyCar ? '#78350f' : '#290d4a'
-  for (let sy = sunY + 2; sy < sunY + 52; sy += 9) {
-    ctx.fillRect(sunX - 60, sy, 120, 3)
+  ctx.fillStyle = s.safetyCar ? '#78350f' : '#260b45'
+  for (let sy = sunY + 4; sy < sunY + 54; sy += 8) {
+    ctx.fillRect(sunX - 62, sy, 124, 2.6)
   }
 
   ctx.beginPath()
   ctx.moveTo(0, HORIZON)
-  for (let mx = 0; mx <= W; mx += 38) {
-    const mh = 18 + Math.abs(Math.sin((mx + s.playerX * 50) * 0.017)) * 34
+  for (let mx = 0; mx <= W; mx += 32) {
+    const mh = 18 + Math.abs(Math.sin((mx + s.playerX * 52) * 0.017)) * 36
     ctx.lineTo(mx, HORIZON - mh)
   }
   ctx.lineTo(W, HORIZON)
   ctx.closePath()
-  ctx.fillStyle = '#0c0820'
+  ctx.fillStyle = '#0a071d'
   ctx.fill()
-  ctx.strokeStyle = s.safetyCar ? 'rgba(251,191,36,0.6)' : 'rgba(0,245,212,0.55)'
-  ctx.lineWidth = 1.5
+  ctx.strokeStyle = s.safetyCar ? 'rgba(251,191,36,0.7)' : 'rgba(0,245,212,0.68)'
+  ctx.lineWidth = 1.6
   ctx.stroke()
 
   const gnd = ctx.createLinearGradient(0, HORIZON, 0, H)
   gnd.addColorStop(0, '#140826')
-  gnd.addColorStop(1, '#06070f')
+  gnd.addColorStop(1, '#05060d')
   ctx.fillStyle = gnd
   ctx.fillRect(0, HORIZON, W, H - HORIZON)
 }
@@ -134,11 +183,11 @@ function drawRoadSliceExtras(ctx, s, p1, p2, alt, i, hueBase) {
   if (segLapPos > LAP_DIST * 0.72 && segLapPos < LAP_DIST * 0.96) {
     ctx.beginPath()
     ctx.moveTo(p2.centerX + p2.roadW * 1.14, p2.y)
-    ctx.lineTo(p2.centerX + p2.roadW * 1.72, p2.y)
-    ctx.lineTo(p1.centerX + p1.roadW * 1.72, p1.y)
+    ctx.lineTo(p2.centerX + p2.roadW * 1.76, p2.y)
+    ctx.lineTo(p1.centerX + p1.roadW * 1.76, p1.y)
     ctx.lineTo(p1.centerX + p1.roadW * 1.14, p1.y)
     ctx.closePath()
-    ctx.fillStyle = alt ? 'rgba(0, 245, 212, 0.45)' : 'rgba(0, 245, 212, 0.22)'
+    ctx.fillStyle = alt ? 'rgba(0, 245, 212, 0.52)' : 'rgba(0, 245, 212, 0.24)'
     ctx.fill()
   }
 
@@ -146,18 +195,33 @@ function drawRoadSliceExtras(ctx, s, p1, p2, alt, i, hueBase) {
     drawQuad(ctx, p1.centerX, p1.y, p1.roadW, p2.centerX, p2.y, p2.roadW, '#ffffff')
   }
 
-  if (p1.segIdx % 14 === 0 && i < 38) {
-    const archH = p1.roadW * 0.95
+  // Roadside neon light poles every 6 segments for crisp sense of speed
+  if (p1.segIdx % 6 === 0 && i < 42) {
+    const poleH = p1.roadW * 0.42
+    ctx.strokeStyle = alt ? 'rgba(255, 0, 127, 0.55)' : 'rgba(0, 245, 212, 0.55)'
+    ctx.lineWidth = Math.max(1, p1.roadW * 0.015)
+    for (const side of [-1.32, 1.32]) {
+      const px = p1.centerX + p1.roadW * side
+      ctx.beginPath()
+      ctx.moveTo(px, p1.y)
+      ctx.lineTo(px, p1.y - poleH)
+      ctx.stroke()
+    }
+  }
+
+  // 3D Neon Speed Arches every 14 segments
+  if (p1.segIdx % 14 === 0 && i < 40) {
+    const archH = p1.roadW * 0.96
     ctx.save()
-    ctx.strokeStyle = s.safetyCar ? '#f59e0b' : `hsl(${(hueBase + p1.segIdx * 8) % 360}, 95%, 60%)`
-    ctx.lineWidth = Math.max(1.5, p1.roadW * 0.03)
+    ctx.strokeStyle = s.safetyCar ? '#f59e0b' : `hsl(${(hueBase + p1.segIdx * 8) % 360}, 98%, 62%)`
+    ctx.lineWidth = Math.max(1.5, p1.roadW * 0.032)
     ctx.shadowColor = ctx.strokeStyle
     ctx.shadowBlur = 16
     ctx.beginPath()
-    ctx.moveTo(p1.centerX - p1.roadW * 1.15, p1.y)
-    ctx.lineTo(p1.centerX - p1.roadW * 1.15, p1.y - archH)
-    ctx.lineTo(p1.centerX + p1.roadW * 1.15, p1.y - archH)
-    ctx.lineTo(p1.centerX + p1.roadW * 1.15, p1.y)
+    ctx.moveTo(p1.centerX - p1.roadW * 1.16, p1.y)
+    ctx.lineTo(p1.centerX - p1.roadW * 1.16, p1.y - archH)
+    ctx.lineTo(p1.centerX + p1.roadW * 1.16, p1.y - archH)
+    ctx.lineTo(p1.centerX + p1.roadW * 1.16, p1.y)
     ctx.stroke()
     ctx.restore()
   }
@@ -165,19 +229,22 @@ function drawRoadSliceExtras(ctx, s, p1, p2, alt, i, hueBase) {
   const sliceZ = i * ROAD_SEG_LEN
   for (const r of s.rivals) {
     const relZ = (((r.z - s.dist) % LAP_DIST) + LAP_DIST) % LAP_DIST
-    if (relZ >= sliceZ && relZ < sliceZ + ROAD_SEG_LEN && i < 42) {
+    if (relZ >= sliceZ && relZ < sliceZ + ROAD_SEG_LEN && i < 44) {
       const rx = p1.centerX + r.x * p1.roadW * 0.85
-      const rw = Math.max(10, p1.roadW * 0.28)
-      const rh = rw * 0.45
+      const rw = Math.max(10, p1.roadW * 0.29)
+      const rh = rw * 0.46
       ctx.save()
+      ctx.fillStyle = '#090b10'
+      ctx.fillRect(rx - rw * 0.56, p1.y - rh * 0.55, rw * 0.22, rh * 0.55)
+      ctx.fillRect(rx + rw * 0.34, p1.y - rh * 0.55, rw * 0.22, rh * 0.55)
       ctx.fillStyle = r.color
       ctx.shadowColor = r.color
       ctx.shadowBlur = 12
-      ctx.fillRect(rx - rw * 0.5, p1.y - rh, rw, rh * 0.65)
+      ctx.fillRect(rx - rw * 0.44, p1.y - rh * 0.9, rw * 0.88, rh * 0.62)
       ctx.fillStyle = '#090b10'
-      ctx.fillRect(rx - rw * 0.42, p1.y - rh * 1.15, rw * 0.84, rh * 0.25)
+      ctx.fillRect(rx - rw * 0.46, p1.y - rh * 1.16, rw * 0.92, rh * 0.24)
       ctx.fillStyle = '#ff1e00'
-      ctx.fillRect(rx - rw * 0.07, p1.y - rh * 0.55, rw * 0.14, rh * 0.22)
+      ctx.fillRect(rx - rw * 0.06, p1.y - rh * 0.52, rw * 0.12, rh * 0.24)
       ctx.restore()
     }
   }
@@ -200,8 +267,8 @@ function drawRoad3D(ctx, s, nowMs) {
     dxAccum += curveAccum
     proj.push({
       y,
-      centerX: W * 0.5 + (dxAccum - s.playerX * 260) * invZ,
-      roadW: 310 * invZ,
+      centerX: W * 0.5 + (dxAccum - s.playerX * 270) * invZ,
+      roadW: 335 * invZ,
       segIdx,
     })
   }
@@ -212,48 +279,105 @@ function drawRoad3D(ctx, s, nowMs) {
     if (p1.y <= HORIZON) continue
     const alt = Math.floor(p1.segIdx / 2) % 2 === 0
 
-    ctx.fillStyle = alt ? '#110824' : '#0b0618'
+    ctx.fillStyle = alt ? '#110824' : '#0a0516'
     ctx.fillRect(0, p2.y, W, p1.y - p2.y + 1)
     drawQuad(ctx, p1.centerX, p1.y, p1.roadW * 1.14, p2.centerX, p2.y, p2.roadW * 1.14, alt ? '#ff1e00' : '#00f5d4')
-    drawQuad(ctx, p1.centerX, p1.y, p1.roadW, p2.centerX, p2.y, p2.roadW, alt ? '#191b2b' : '#141624')
+    drawQuad(ctx, p1.centerX, p1.y, p1.roadW, p2.centerX, p2.y, p2.roadW, alt ? '#1a1d2e' : '#131624')
     if (alt) {
-      drawQuad(ctx, p1.centerX, p1.y, p1.roadW * 0.03, p2.centerX, p2.y, p2.roadW * 0.03, s.safetyCar ? '#f59e0b' : 'rgba(255, 0, 127, 0.55)')
+      drawQuad(ctx, p1.centerX, p1.y, p1.roadW * 0.028, p2.centerX, p2.y, p2.roadW * 0.028, s.safetyCar ? '#f59e0b' : 'rgba(255, 0, 127, 0.65)')
     }
     drawRoadSliceExtras(ctx, s, p1, p2, alt, i, hueBase)
   }
 }
 
-function drawPlayerCarAndOverlays(ctx, s, keys, nowMs) {
+function drawCockpitTopHud(ctx, s, ml) {
+  // Crisp F1 steering-wheel Rev LEDs + Gear + ML Pit Signal right inside the 3D screen
+  const barW = 248
+  const bx = (W - barW) * 0.5
+  ctx.save()
+  ctx.fillStyle = 'rgba(5, 6, 14, 0.78)'
+  ctx.strokeStyle = ml.tone === 'box' ? '#00f5d4' : 'rgba(255, 255, 255, 0.16)'
+  ctx.lineWidth = 1.5
+  drawRoundRect(ctx, bx, 10, barW, 44, 12)
+  ctx.fill()
+  ctx.stroke()
+
+  const rpmRatio = Math.min(1, s.speed / 335)
+  const lit = Math.round(rpmRatio * 12)
+  for (let i = 0; i < 12; i++) {
+    let led = '#1f2937'
+    if (i < lit) {
+      if (i < 5) led = '#22c55e'
+      else if (i < 9) led = '#ef4444'
+      else led = '#c084fc'
+    }
+    ctx.fillStyle = led
+    ctx.beginPath()
+    ctx.arc(bx + 22 + i * 18.5, 22, 4, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  const gear = Math.max(1, Math.min(8, Math.ceil(s.speed / 42)))
+  ctx.fillStyle = '#ffffff'
+  ctx.font = '800 12px JetBrains Mono, monospace'
+  ctx.textAlign = 'left'
+  ctx.fillText(`G${gear} · ${Math.round(s.speed)} KM/H`, bx + 14, 44)
+  ctx.fillStyle = ml.tone === 'box' ? '#00f5d4' : '#facc15'
+  ctx.textAlign = 'right'
+  ctx.fillText(`ML PIT ${ml.prob}%`, bx + barW - 14, 44)
+  ctx.restore()
+}
+
+function drawPlayerCarAndOverlays(ctx, s, keys, nowMs, ml) {
   const lapPos = s.dist % LAP_DIST
   const pitZone = lapPos > LAP_DIST * 0.72 && lapPos < LAP_DIST * 0.96
 
+  // Speed streaks at >235 km/h for visceral clarity
+  if (s.speed > 235 && s.running) {
+    ctx.save()
+    ctx.strokeStyle = keys.boost ? 'rgba(0, 245, 212, 0.45)' : 'rgba(255, 255, 255, 0.22)'
+    ctx.lineWidth = 1.5
+    for (let i = 0; i < 8; i++) {
+      const side = i % 2 === 0 ? 1 : -1
+      const y0 = HORIZON + 20 + ((i * 37 + nowMs * 0.25) % (H - HORIZON - 25))
+      const x0 = W * 0.5 + side * (230 + (i % 4) * 35)
+      ctx.beginPath()
+      ctx.moveTo(x0, y0)
+      ctx.lineTo(x0 + side * 46, y0 + 20)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  drawCockpitTopHud(ctx, s, ml)
+
   if (pitZone && s.running && !s.pitUsedThisLap) {
     ctx.save()
-    ctx.fillStyle = 'rgba(0, 245, 212, 0.2)'
+    ctx.fillStyle = 'rgba(0, 245, 212, 0.22)'
     ctx.strokeStyle = '#00f5d4'
     ctx.lineWidth = 2
-    drawRoundRect(ctx, W - 228, 16, 212, 34, 10)
+    drawRoundRect(ctx, W - 224, 14, 210, 34, 10)
     ctx.fill()
     ctx.stroke()
     ctx.fillStyle = '#00f5d4'
     ctx.font = '800 12px JetBrains Mono, monospace'
     ctx.textAlign = 'center'
-    ctx.fillText('PIT PORTAL OPEN → STEER D!', W - 122, 37)
+    ctx.fillText('PIT PORTAL OPEN → STEER D!', W - 119, 35)
     ctx.restore()
   }
 
   if (s.safetyCar && s.running) {
     ctx.save()
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.28)'
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.3)'
     ctx.strokeStyle = '#fbbf24'
     ctx.lineWidth = 2
-    drawRoundRect(ctx, 16, 16, 230, 34, 10)
+    drawRoundRect(ctx, 14, 14, 224, 34, 10)
     ctx.fill()
     ctx.stroke()
     ctx.fillStyle = '#fde68a'
     ctx.font = '800 12px JetBrains Mono, monospace'
     ctx.textAlign = 'center'
-    ctx.fillText('🚨 SAFETY CAR — CHEAP PIT!', 131, 37)
+    ctx.fillText('🚨 SAFETY CAR — CHEAP PIT!', 126, 35)
     ctx.restore()
   }
 
@@ -269,75 +393,101 @@ function drawPlayerCarAndOverlays(ctx, s, keys, nowMs) {
     ctx.restore()
   }
 
+  // Ultra-crisp 3D Rear-View F1 Car
   const steerDir = Number(keys.right) - Number(keys.left)
   const wobble = s.tyre < 30 && s.speed > 90 ? Math.sin(nowMs * 0.04) * 3.5 : 0
   const carX = W * 0.5 + wobble
-  const carY = H - 56 + (s.speed > 20 ? Math.sin(nowMs * 0.05) * 1.4 : 0)
+  const carY = H - 58 + (s.speed > 20 ? Math.sin(nowMs * 0.055) * 1.2 : 0)
   const tyreGlow = tyreHexColor(s.tyre)
 
   ctx.save()
   ctx.translate(carX, carY)
-  ctx.rotate(steerDir * 0.08)
+  ctx.rotate(steerDir * 0.075)
 
-  const ug = ctx.createRadialGradient(0, 26, 6, 0, 26, 78)
-  ug.addColorStop(0, s.pitFreeze > 0 ? 'rgba(0, 245, 212, 0.7)' : 'rgba(255, 0, 127, 0.55)')
+  const ug = ctx.createRadialGradient(0, 26, 6, 0, 26, 84)
+  ug.addColorStop(0, s.pitFreeze > 0 ? 'rgba(0, 245, 212, 0.72)' : 'rgba(255, 0, 127, 0.52)')
   ug.addColorStop(1, 'rgba(0,0,0,0)')
   ctx.fillStyle = ug
-  ctx.fillRect(-80, 4, 160, 44)
+  ctx.fillRect(-88, 4, 176, 46)
 
+  // Rear wide tyres with animated slick highlight
   ctx.save()
   ctx.fillStyle = '#0c0d12'
   ctx.strokeStyle = tyreGlow
-  ctx.lineWidth = 3
+  ctx.lineWidth = 3.2
   ctx.shadowColor = tyreGlow
   ctx.shadowBlur = 14
-  drawRoundRect(ctx, -66, -12, 26, 44, 6); ctx.fill(); ctx.stroke()
-  drawRoundRect(ctx, 40, -12, 26, 44, 6); ctx.fill(); ctx.stroke()
+  drawRoundRect(ctx, -70, -14, 28, 46, 6); ctx.fill(); ctx.stroke()
+  drawRoundRect(ctx, 42, -14, 28, 46, 6); ctx.fill(); ctx.stroke()
   ctx.restore()
 
-  const bodyGrad = ctx.createLinearGradient(-44, -20, 44, 24)
+  // Diffuser & sidepod carbon base
+  ctx.fillStyle = '#0f121c'
+  drawRoundRect(ctx, -46, 12, 92, 14, 4)
+  ctx.fill()
+
+  // Main painted F1 chassis
+  const bodyGrad = ctx.createLinearGradient(-44, -22, 44, 24)
   bodyGrad.addColorStop(0, '#ff1e00')
   bodyGrad.addColorStop(0.5, '#ff007f')
   bodyGrad.addColorStop(1, '#b91c1c')
   ctx.fillStyle = bodyGrad
   ctx.beginPath()
-  ctx.moveTo(-42, 18)
-  ctx.lineTo(-32, -20)
-  ctx.lineTo(32, -20)
-  ctx.lineTo(42, 18)
+  ctx.moveTo(-44, 18)
+  ctx.lineTo(-34, -22)
+  ctx.lineTo(34, -22)
+  ctx.lineTo(44, 18)
   ctx.closePath()
   ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
 
-  ctx.fillStyle = '#111827'
+  // Engine cover fin + Halo + Driver Helmet
+  ctx.fillStyle = '#0b0e18'
   ctx.beginPath()
-  ctx.arc(0, -24, 13, Math.PI, 0)
+  ctx.arc(0, -25, 13.5, Math.PI, 0)
   ctx.fill()
   ctx.fillStyle = '#00f5d4'
   ctx.beginPath()
-  ctx.arc(0, -24, 7, 0, Math.PI * 2)
+  ctx.arc(0, -25, 7, 0, Math.PI * 2)
   ctx.fill()
 
+  // DRS Rear Wing (visibly opens up when holding SPACE!)
+  const drsLift = keys.boost ? -5 : 0
   ctx.save()
   ctx.fillStyle = '#090b10'
   ctx.strokeStyle = keys.boost ? '#00f5d4' : '#ffffff'
   ctx.lineWidth = 2
   ctx.shadowColor = keys.boost ? '#00f5d4' : '#ff007f'
-  ctx.shadowBlur = keys.boost ? 20 : 10
-  drawRoundRect(ctx, -52, -32, 104, 14, 4)
+  ctx.shadowBlur = keys.boost ? 22 : 10
+  drawRoundRect(ctx, -56, -34 + drsLift, 112, 13, 4)
   ctx.fill()
   ctx.stroke()
+  // Endplates
+  ctx.fillStyle = '#ff1e00'
+  ctx.fillRect(-58, -36, 4, 22)
+  ctx.fillRect(54, -36, 4, 22)
   ctx.restore()
 
-  ctx.fillStyle = Math.floor(nowMs / 160) % 2 === 0 ? '#ff1e00' : '#7f1d1d'
-  ctx.fillRect(-4, 6, 8, 12)
+  // FIA Rain Light + Active Brake Glow (S)
+  const brakeOn = keys.down && s.speed > 20
+  ctx.save()
+  ctx.fillStyle = brakeOn || Math.floor(nowMs / 160) % 2 === 0 ? '#ff1e00' : '#7f1d1d'
+  if (brakeOn) {
+    ctx.shadowColor = '#ff1e00'
+    ctx.shadowBlur = 22
+  }
+  ctx.fillRect(-4.5, 5, 9, 13)
+  ctx.restore()
 
   if ((keys.up || keys.boost) && s.running && s.pitFreeze <= 0) {
-    const fl = (keys.boost ? 26 : 14) + secureRandom() * 10
+    const fl = (keys.boost ? 28 : 15) + secureRandom() * 10
     ctx.fillStyle = keys.boost ? '#00f5d4' : '#fb923c'
     ctx.beginPath()
-    ctx.moveTo(-10, 22)
-    ctx.lineTo(0, 22 + fl)
-    ctx.lineTo(10, 22)
+    ctx.moveTo(-10, 23)
+    ctx.lineTo(0, 23 + fl)
+    ctx.lineTo(10, 23)
     ctx.closePath()
     ctx.fill()
   }
@@ -347,11 +497,11 @@ function drawPlayerCarAndOverlays(ctx, s, keys, nowMs) {
     ctx.fillStyle = 'rgba(0, 245, 212, 0.22)'
     ctx.fillRect(0, 0, W, H)
     ctx.fillStyle = '#ffffff'
-    ctx.font = '900 28px JetBrains Mono, monospace'
+    ctx.font = '900 26px JetBrains Mono, monospace'
     ctx.textAlign = 'center'
     ctx.shadowColor = '#00f5d4'
     ctx.shadowBlur = 24
-    ctx.fillText('⚡ HYPER PIT STOP — FRESH TYRES! ⚡', W * 0.5, H * 0.42)
+    ctx.fillText('⚡ HYPER PIT STOP — FRESH TYRES! ⚡', W * 0.5, H * 0.44)
     ctx.shadowBlur = 0
   } else if (s.flashAlpha > 0 && s.flashColor) {
     ctx.fillStyle = s.flashColor
@@ -384,13 +534,14 @@ function stepRivalsAndLaps(s, dt, prevLapIdx) {
     s.finished = true
     s.running = false
     playCorrect()
-    s.statusMsg = `🏆 CHEQUERED FLAG! 5 laps in ${s.timeSec.toFixed(1)}s · ${s.overtakes} overtakes · ${s.pitStops} pit stop(s)!`
+    const syncNote = s.followedMl ? 'You matched the ML Co-Pilot pit window!' : 'Next time try pitting when ML reaches ≥72%!'
+    s.statusMsg = `🏆 CHEQUERED FLAG! ${s.timeSec.toFixed(1)}s · ${s.overtakes} overtakes · ${syncNote}`
   } else if (s.tyre < 42) {
-    s.statusMsg = '⚠️ TYRES FADING! Watch for the CYAN PIT PORTAL on the right!'
+    s.statusMsg = '⚠️ ML ALERT: Tyre wear climbing — prepare for the CYAN PIT PORTAL!'
   }
 }
 
-function stepRacePhysics(s, k, dt) {
+function stepRacePhysics(s, k, dt, mlProb) {
   s.timeSec += dt
   s.flashAlpha = Math.max(0, s.flashAlpha - dt * 2.2)
 
@@ -399,7 +550,7 @@ function stepRacePhysics(s, k, dt) {
     s.safetyCar = !s.safetyCar
     s.scTimer = s.safetyCar ? 6.5 : 10 + secureRandom() * 6
     s.statusMsg = s.safetyCar
-      ? '🚨 SAFETY CAR! Steer right into the cyan Pit Portal for an ultra-fast stop!'
+      ? '🚨 SAFETY CAR! Watch the ML Pit Probability spike — steer right for a 1.0s stop!'
       : '🟢 GREEN FLAG! Full throttle + SPACE for DRS!'
   }
 
@@ -418,13 +569,14 @@ function stepRacePhysics(s, k, dt) {
       s.flashColor = '#00f5d4'
       s.flashAlpha = 0.45
       playLaunch()
-      s.statusMsg = '🔥 FRESH SOFT TYRES FITTED (100% GRIP) — PUSH NOW!'
+      s.statusMsg = '🔥 FRESH SOFT TYRES (100% GRIP) — ML PROBABILITY RESET!'
     }
     return
   }
 
   if (pitZone && s.playerX > 1.02 && !s.pitUsedThisLap && s.tyre < 95) {
     s.pitFreeze = s.safetyCar ? 1.0 : 1.85
+    if (mlProb >= 50) s.followedMl = true
     playPitPortal()
     s.statusMsg = s.safetyCar ? '⚡ SAFETY CAR PIT TUNNEL (1.0s)!' : '🔧 PIT PORTAL ENGAGED — SWAPPING ALL 4 WHEELS!'
     return
@@ -481,6 +633,7 @@ function HyperNeon3DRace() {
   const keysRef = useRef({ up: false, down: false, left: false, right: false, boost: false })
   const stateRef = useRef(null)
 
+  const initialMl = computeMlPitSignal(100, 100, false, 1, 5, 0)
   const [hud, setHud] = useState({
     running: false,
     finished: false,
@@ -495,7 +648,8 @@ function HyperNeon3DRace() {
     safetyCar: false,
     pitOpen: false,
     bestTime: null,
-    statusMsg: 'Press START RACE or W / ↑! Dive right into the CYAN PIT PORTAL when tyres glow red!',
+    ml: initialMl,
+    statusMsg: 'Press START RACE or W / ↑! Watch the Live ML Co-Pilot on the right calculate your pit window in real time!',
   })
 
   const initRace = (startNow = false) => {
@@ -513,6 +667,7 @@ function HyperNeon3DRace() {
       pitStops: 0,
       pitFreeze: 0,
       pitUsedThisLap: false,
+      followedMl: false,
       overtakes: 0,
       safetyCar: false,
       scTimer: 9 + secureRandom() * 6,
@@ -526,8 +681,8 @@ function HyperNeon3DRace() {
         { z: 960, x: 0.35, color: '#a855f7', passed: false },
       ],
       statusMsg: startNow
-        ? 'LIGHTS OUT! Hold W / ↑ to fly! Steer RIGHT into the cyan Pit Portal when tyres wear out!'
-        : 'Press START RACE or W / ↑ to enter the 3D Hyper-Neon Circuit!',
+        ? 'LIGHTS OUT! Hold W / ↑ (+ SPACE DRS). Follow the Live ML Co-Pilot to time your pit stop!'
+        : 'Press START RACE or W / ↑ to enter the 4K Retina 3D Circuit!',
     }
     setHud((prev) => ({
       ...prev,
@@ -542,6 +697,7 @@ function HyperNeon3DRace() {
       overtakes: 0,
       safetyCar: false,
       pitOpen: false,
+      ml: computeMlPitSignal(100, 100, false, 1, 5, 0),
       statusMsg: stateRef.current.statusMsg,
     }))
     if (startNow) playLaunch()
@@ -549,6 +705,14 @@ function HyperNeon3DRace() {
 
   useEffect(() => {
     initRace(false)
+
+    // Configure HiDPI Retina backing buffer for razor-sharp 3D lines & text
+    const canvas = canvasRef.current
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    if (canvas) {
+      canvas.width = W * dpr
+      canvas.height = H * dpr
+    }
 
     const onKey = (down) => (e) => {
       const k = e.key.toLowerCase()
@@ -586,9 +750,12 @@ function HyperNeon3DRace() {
       const dt = Math.min(0.05, (ts - lastTs) / 1000)
       lastTs = ts
       const s = stateRef.current
+      const ml = s
+        ? computeMlPitSignal(s.tyre, s.fuel, s.safetyCar, Math.min(s.lap, s.totalLaps), s.totalLaps, s.pitStops)
+        : initialMl
 
       if (s?.running && !s.finished) {
-        stepRacePhysics(s, keysRef.current, dt)
+        stepRacePhysics(s, keysRef.current, dt, ml.prob)
       }
       if (s) {
         for (const pt of s.particles) {
@@ -599,9 +766,10 @@ function HyperNeon3DRace() {
         s.particles = s.particles.filter((p) => p.life > 0).slice(-45)
         const ctx = canvasRef.current?.getContext('2d')
         if (ctx) {
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
           drawSkyAndHorizon(ctx, s, ts)
           drawRoad3D(ctx, s, ts)
-          drawPlayerCarAndOverlays(ctx, s, keysRef.current, ts)
+          drawPlayerCarAndOverlays(ctx, s, keysRef.current, ts, ml)
         }
       }
 
@@ -622,6 +790,7 @@ function HyperNeon3DRace() {
           safetyCar: s.safetyCar,
           pitOpen: lp > LAP_DIST * 0.72 && lp < LAP_DIST * 0.96,
           bestTime: s.finished && (prev.bestTime === null || s.timeSec < prev.bestTime) ? s.timeSec : prev.bestTime,
+          ml,
           statusMsg: s.statusMsg,
         }))
       }
@@ -652,11 +821,11 @@ function HyperNeon3DRace() {
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase text-[#00f5d4]">
-            <Gamepad2 className="w-3.5 h-3.5" /> 3D Hyper-Neon Arcade · 60 FPS · Zero F1 Knowledge Needed
+            <Gamepad2 className="w-3.5 h-3.5" /> 4K Retina 3D Engine + Live Machine Learning Co-Pilot
           </div>
-          <h3 className="text-2xl font-black prism-text">3D Neon Grand Prix — Tyre Wear, DRS & Pit Portal</h3>
+          <h3 className="text-2xl font-black prism-text">3D Neon Grand Prix × Live ML Brain</h3>
           <p className="text-xs text-zinc-300 mt-0.5">
-            Drive with <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-white font-mono">W A S D</kbd> / Arrows + <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-[#00f5d4] font-mono">SPACE</kbd> DRS boost. Feel how worn tyres slow you down — then dive right into the glowing <span className="text-[#00f5d4] font-bold">Cyan Pit Portal</span>!
+            Drive with <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-white font-mono">W A S D</kbd> / Arrows + <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-[#00f5d4] font-mono">SPACE</kbd> DRS. Watch the <strong className="text-[#00f5d4]">Live ML Co-Pilot</strong> on the right react to your tyres, fuel & Safety Car in real time!
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -674,6 +843,7 @@ function HyperNeon3DRace() {
         </div>
       </div>
 
+      {/* Telemetry HUD Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
         <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl p-2.5">
           <div className="text-[10px] font-mono text-zinc-500">LAP / TIME</div>
@@ -713,15 +883,86 @@ function HyperNeon3DRace() {
         </div>
       </div>
 
+      {/* Live Radio Banner */}
       <div className={`px-3.5 py-2 rounded-xl text-xs font-mono border flex items-center gap-2 ${radioBannerClass(hud)}`}>
         {hud.safetyCar && <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />}
         <span>{hud.statusMsg}</span>
       </div>
 
-      <div className="rounded-2xl overflow-hidden border border-[#00f5d4]/30 shadow-[0_0_40px_rgba(255,0,127,0.2)] bg-[#050412] flex justify-center">
-        <canvas ref={canvasRef} width={W} height={H} className="w-full max-w-[760px] h-auto touch-none" />
+      {/* Split Viewport: 4K Retina 3D Game (Left) + LIVE ML CO-PILOT BRAIN (Right) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+        <div className="xl:col-span-8 rounded-2xl overflow-hidden border border-[#00f5d4]/40 shadow-[0_0_45px_rgba(255,0,127,0.22)] bg-[#04030e] flex items-center justify-center">
+          <canvas
+            ref={canvasRef}
+            style={{ aspectRatio: `${W} / ${H}` }}
+            className="w-full h-auto touch-none block"
+          />
+        </div>
+
+        {/* LIVE MACHINE LEARNING CO-PILOT PANEL */}
+        <aside className="xl:col-span-4 bg-zinc-950/90 border border-white/12 rounded-2xl p-4 flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase text-[#00f5d4]">
+                <Brain className="w-4 h-4" /> Live ML Co-Pilot
+              </div>
+              <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400">
+                σ(wᵀx + w₀)
+              </span>
+            </div>
+
+            {/* Live Pit Probability Gauge */}
+            <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3 space-y-2">
+              <div className="flex items-baseline justify-between">
+                <span className="text-[11px] font-mono text-zinc-400">PIT NOW PROBABILITY</span>
+                <span className="font-mono text-2xl font-black text-white">{hud.ml.prob}%</span>
+              </div>
+              <div className="h-3 bg-zinc-950 rounded-full overflow-hidden border border-zinc-800">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-[#00f5d4] transition-all duration-150"
+                  style={{ width: `${hud.ml.prob}%` }}
+                />
+              </div>
+              <div className={`text-center font-mono text-[11px] font-black px-2.5 py-1.5 rounded-lg border ${mlCallToneClass(hud.ml.tone)}`}>
+                {hud.ml.call}
+              </div>
+            </div>
+
+            {/* Live Feature Vector Inputs */}
+            <div className="space-y-2">
+              <div className="text-[10px] font-mono uppercase text-zinc-500">
+                What the AI Reads Every Frame (Features x)
+              </div>
+              {hud.ml.factors.map((f) => (
+                <div key={f.name} className="space-y-1">
+                  <div className="flex justify-between text-[11px] font-mono">
+                    <span className="text-zinc-300">{f.name}</span>
+                    <span className="text-white font-bold">{f.pct}%</span>
+                  </div>
+                  <div className="h-1.5 bg-zinc-900 rounded-full overflow-hidden">
+                    <div className={`h-full bg-gradient-to-r ${f.color} transition-all duration-150`} style={{ width: `${f.pct}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Fuel-Corrected Pace Explanation */}
+          <div className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-3 text-[11px] text-zinc-300 space-y-1">
+            <div className="flex justify-between font-mono">
+              <span className="text-zinc-400">Net Pace Delta (wear − fuel):</span>
+              <span className={hud.ml.paceDeltaSec > 1.2 ? 'text-red-400 font-bold' : 'text-[#00f5d4] font-bold'}>
+                {hud.ml.paceDeltaSec >= 0 ? `+${hud.ml.paceDeltaSec}s` : `${hud.ml.paceDeltaSec}s`}/lap
+              </span>
+            </div>
+            <p className="text-zinc-400 leading-relaxed">
+              Just like our real notebooks (<code className="text-zinc-200">01 §3B</code> &amp; <code className="text-zinc-200">02</code>), the AI weighs <strong>tyre degradation</strong> against <strong>fuel burn</strong> and <strong>Safety Car</strong> timing to recommend the exact lap to pit!
+            </p>
+          </div>
+        </aside>
       </div>
 
+      {/* Desktop + Mobile Touch Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1 select-none">
         <div className="flex gap-2">
           <button {...bindTouch('left')} className="px-5 py-3 rounded-xl bg-zinc-900 active:bg-[#ff007f] border border-zinc-700 font-mono text-sm font-black text-white cursor-pointer">
