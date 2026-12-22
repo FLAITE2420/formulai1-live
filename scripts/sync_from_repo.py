@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export real F1 dataset metrics, telemetry demos, and Jupyter notebooks from formulai1-pitstop."""
+"""Export real F1 dataset metrics, statistical tests, Jan Baljan SA04 ML benchmarks, and Jupyter notebooks."""
 
 import argparse
 import glob
@@ -9,6 +9,15 @@ import re
 import subprocess
 import numpy as np
 import pandas as pd
+from scipy import stats
+from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
+from sklearn.linear_model import Ridge
+from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
+from sklearn.model_selection import GroupKFold, cross_val_score
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.tree import DecisionTreeRegressor
 
 RACE_ID = "raceId"
 DRIVER_ID = "driverId"
@@ -120,38 +129,6 @@ def build_stints(laps_sel: pd.DataFrame, pits_sel: pd.DataFrame, results_sel: pd
     return ends
 
 
-def build_eras(laps_sel: pd.DataFrame, first_stops: pd.DataFrame, fs_strat: pd.DataFrame) -> dict:
-    laps_stint = laps_sel.sort_values([RACE_ID, DRIVER_ID, "lap"]).copy()
-    laps_stint["stint"] = laps_stint.groupby([RACE_ID, DRIVER_ID])["is_out_lap"].cumsum() + 1
-    laps_stint["tyre_age"] = laps_stint.groupby([RACE_ID, DRIVER_ID, "stint"]).cumcount() + 1
-    laps_stint["rel_time"] = (
-        laps_stint[MILLISECONDS]
-        / laps_stint.groupby([RACE_ID, DRIVER_ID])[MILLISECONDS].transform("median")
-    )
-    clean_deg = laps_stint[laps_stint["rel_time"] < 1.07]
-
-    eras_out = {}
-    bins_hist = list(range(1, 43, 2))
-    for era in ERA_LABELS:
-        sub_all = first_stops[first_stops["era"] == era]["lap"]
-        sub_strat = fs_strat[fs_strat["era"] == era]["lap"]
-        counts_all, _ = np.histogram(sub_all.clip(upper=41), bins=bins_hist)
-        counts_strat, _ = np.histogram(sub_strat.clip(upper=41), bins=bins_hist)
-        hist = [
-            {"bin": f"L{bins_hist[i]}-{bins_hist[i+1]-1}", "all": int(counts_all[i]), "strategic": int(counts_strat[i])}
-            for i in range(len(counts_all))
-        ]
-        deg_sub = clean_deg[clean_deg["era"] == era].groupby("tyre_age")["rel_time"].median()
-        deg_curve = [{"tyre_age": int(age), "rel_time": round(float(val), 4)} for age, val in deg_sub.loc[2:35].items()]
-        eras_out[era] = {
-            "all": _lap_stats(sub_all),
-            "strategic": _lap_stats(sub_strat),
-            "histogram": hist,
-            "degradation": deg_curve,
-        }
-    return eras_out
-
-
 def _lap_stats(series: pd.Series) -> dict:
     return {
         "count": int(len(series)),
@@ -161,6 +138,97 @@ def _lap_stats(series: pd.Series) -> dict:
         "q25": round(float(series.quantile(0.25)), 1),
         "q75": round(float(series.quantile(0.75)), 1),
     }
+
+
+def build_eras(laps_sel: pd.DataFrame, first_stops: pd.DataFrame, fs_strat: pd.DataFrame, race_laps: pd.Series) -> tuple[dict, dict]:
+    laps_stint = laps_sel.sort_values([RACE_ID, DRIVER_ID, "lap"]).copy()
+    laps_stint["stint"] = laps_stint.groupby([RACE_ID, DRIVER_ID])["is_out_lap"].cumsum() + 1
+    laps_stint["tyre_age"] = laps_stint.groupby([RACE_ID, DRIVER_ID, "stint"]).cumcount() + 1
+    laps_stint["race_laps"] = laps_stint[RACE_ID].map(race_laps)
+    # Fuel physics correction: ~100 kg start load burned linearly over race_laps at ~0.032 s/kg (~3.2 s full tank)
+    laps_stint["fuel_rem_frac"] = (laps_stint["race_laps"] - laps_stint["lap"]).clip(lower=0) / laps_stint["race_laps"]
+    laps_stint["ms_fuel_corr"] = laps_stint[MILLISECONDS] - (laps_stint["fuel_rem_frac"] * 3200.0)
+
+    laps_stint["rel_time"] = (
+        laps_stint[MILLISECONDS]
+        / laps_stint.groupby([RACE_ID, DRIVER_ID])[MILLISECONDS].transform("median")
+    )
+    laps_stint["rel_fc"] = (
+        laps_stint["ms_fuel_corr"]
+        / laps_stint.groupby([RACE_ID, DRIVER_ID])["ms_fuel_corr"].transform("median")
+    )
+    clean_deg = laps_stint[laps_stint["rel_time"] < 1.07]
+
+    # Common circuits present across all 3 eras (controls for calendar confounding)
+    c_eras = fs_strat.groupby(CIRCUIT_ID)["era"].nunique()
+    common_cids = set(c_eras[c_eras == 3].index)
+    fs_common = fs_strat[fs_strat[CIRCUIT_ID].isin(common_cids)]
+
+    kw_all = stats.kruskal(*[fs_strat.loc[fs_strat["era"] == e, "lap"].values for e in ERA_LABELS])
+    kw_common = stats.kruskal(*[fs_common.loc[fs_common["era"] == e, "lap"].values for e in ERA_LABELS])
+    eps2_all = (float(kw_all.statistic) - len(ERA_LABELS) + 1) / (len(fs_strat) - len(ERA_LABELS))
+    eps2_common = (float(kw_common.statistic) - len(ERA_LABELS) + 1) / (len(fs_common) - len(ERA_LABELS))
+
+    era_tests = {
+        "all_kruskal_h": round(float(kw_all.statistic), 2),
+        "all_p_value": float(f"{kw_all.pvalue:.2e}"),
+        "all_epsilon_sq": round(eps2_all, 4),
+        "common_circuit_count": int(len(common_cids)),
+        "common_stops_count": int(len(fs_common)),
+        "common_kruskal_h": round(float(kw_common.statistic), 2),
+        "common_p_value": float(f"{kw_common.pvalue:.2e}"),
+        "common_epsilon_sq": round(eps2_common, 4),
+    }
+
+    eras_out = {}
+    bins_hist = list(range(1, 43, 2))
+    for era in ERA_LABELS:
+        sub_all = first_stops[first_stops["era"] == era]["lap"]
+        sub_strat = fs_strat[fs_strat["era"] == era]["lap"]
+        sub_common = fs_common[fs_common["era"] == era]["lap"]
+        counts_all, _ = np.histogram(sub_all.clip(upper=41), bins=bins_hist)
+        counts_strat, _ = np.histogram(sub_strat.clip(upper=41), bins=bins_hist)
+        counts_common, _ = np.histogram(sub_common.clip(upper=41), bins=bins_hist)
+        hist = [
+            {
+                "bin": f"L{bins_hist[i]}-{bins_hist[i+1]-1}",
+                "all": int(counts_all[i]),
+                "strategic": int(counts_strat[i]),
+                "common": int(counts_common[i]),
+            }
+            for i in range(len(counts_all))
+        ]
+        deg_grp = clean_deg[clean_deg["era"] == era].groupby("tyre_age")
+        deg_med = deg_grp["rel_time"].median()
+        deg_fc = deg_grp["rel_fc"].median()
+        deg_q25 = deg_grp["rel_time"].quantile(0.25)
+        deg_q75 = deg_grp["rel_time"].quantile(0.75)
+
+        ages = [int(a) for a in deg_med.loc[2:35].index]
+        deg_curve = [
+            {
+                "tyre_age": a,
+                "rel_time": round(float(deg_med.loc[a]), 4),
+                "fuel_corr": round(float(deg_fc.loc[a]), 4),
+                "q25": round(float(deg_q25.loc[a]), 4),
+                "q75": round(float(deg_q75.loc[a]), 4),
+            }
+            for a in ages
+        ]
+        fit_ages = [a for a in ages if a <= 30]
+        raw_slope = float(np.polyfit(fit_ages, [float(deg_med.loc[a]) for a in fit_ages], 1)[0] * 100)
+        fc_slope = float(np.polyfit(fit_ages, [float(deg_fc.loc[a]) for a in fit_ages], 1)[0] * 100)
+
+        eras_out[era] = {
+            "all": _lap_stats(sub_all),
+            "strategic": _lap_stats(sub_strat),
+            "common_strategic": _lap_stats(sub_common),
+            "histogram": hist,
+            "degradation": deg_curve,
+            "raw_slope_pct": round(raw_slope, 4),
+            "fc_slope_pct": round(fc_slope, 4),
+        }
+    return eras_out, era_tests
 
 
 def build_circuits(first_stops: pd.DataFrame, race_laps: pd.Series, pits_sel: pd.DataFrame, circuits: pd.DataFrame) -> tuple[list[dict], pd.Series, pd.Series]:
@@ -222,6 +290,149 @@ def build_safety_car_demo(races_sel: pd.DataFrame, laps_sel: pd.DataFrame, drive
                 pt[code] = round(float(row[MILLISECONDS].iloc[0] / 1000), 2)
         abu_series.append(pt)
     return {"race": "Abu Dhabi Grand Prix 2021", "default_threshold": 1.10, "laps": abu_series}
+
+
+def build_ml_benchmark(
+    fs_strat: pd.DataFrame,
+    laps_sel: pd.DataFrame,
+    results_sel: pd.DataFrame,
+    race_laps: pd.Series,
+    pit_med_train_by_c: pd.Series,
+) -> dict:
+    """Strict Jan Baljan SA04 benchmark: Dev 2011-2021 (5-fold GroupKFold by year) -> Untouched Test 2022-2024."""
+    res_sub = results_sel[[RACE_ID, DRIVER_ID, "grid"]].copy()
+    res_sub["grid"] = res_sub["grid"].replace(0, 20).fillna(20)
+    df = fs_strat.merge(res_sub, on=[RACE_ID, DRIVER_ID], how="left")
+    df["race_laps"] = df[RACE_ID].map(race_laps)
+    df["modern_era"] = (df["year"] >= 2014).astype(int)
+    pit_fallback = float(pit_med_train_by_c.median())
+    df["pit_loss_tr"] = df[CIRCUIT_ID].map(pit_med_train_by_c).fillna(pit_fallback)
+
+    dev = df[df["year"] <= 2021].copy()
+    test = df[df["year"] >= 2022].copy()
+    num_cols = ["grid", "race_laps", "pit_loss_tr", "modern_era"]
+    cat_cols = [CIRCUIT_ID]
+
+    X_dev, y_dev, g_dev = dev[num_cols + cat_cols], dev["lap"].values, dev["year"].values
+    X_test, y_test = test[num_cols + cat_cols], test["lap"].values
+    gkf = GroupKFold(n_splits=5)
+
+    # 1. Dummy global training mean (Baljan Ch. 1 baseline)
+    dummy_cv = []
+    for tr_i, va_i in gkf.split(X_dev, y_dev, g_dev):
+        dummy_cv.append(mean_absolute_error(y_dev[va_i], np.full(len(va_i), y_dev[tr_i].mean())))
+    dummy_pred = np.full(len(y_test), y_dev.mean())
+
+    # 2. Per-circuit training mean (domain baseline)
+    circ_cv = []
+    for tr_i, va_i in gkf.split(X_dev, y_dev, g_dev):
+        tr_df, va_df = dev.iloc[tr_i], dev.iloc[va_i]
+        cm = tr_df.groupby(CIRCUIT_ID)["lap"].mean()
+        va_pred = va_df[CIRCUIT_ID].map(cm).fillna(tr_df["lap"].mean()).values
+        circ_cv.append(mean_absolute_error(va_df["lap"].values, va_pred))
+    c_mean_full = dev.groupby(CIRCUIT_ID)["lap"].mean()
+    circ_pred = test[CIRCUIT_ID].map(c_mean_full).fillna(dev["lap"].mean()).values
+
+    rows = [
+        {
+            "name": "Dummy global mean",
+            "chapter": "Ch. 1 Baseline",
+            "cv_mae": round(float(np.mean(dummy_cv)), 2),
+            "cv_std": round(float(np.std(dummy_cv)), 2),
+            "test_mae": round(float(mean_absolute_error(y_test, dummy_pred)), 2),
+            "test_rmse": round(float(root_mean_squared_error(y_test, dummy_pred)), 2),
+            "test_r2": round(float(r2_score(y_test, dummy_pred)), 3),
+            "oob_r2": None,
+        },
+        {
+            "name": "Per-circuit mean",
+            "chapter": "Ch. 1 Domain",
+            "cv_mae": round(float(np.mean(circ_cv)), 2),
+            "cv_std": round(float(np.std(circ_cv)), 2),
+            "test_mae": round(float(mean_absolute_error(y_test, circ_pred)), 2),
+            "test_rmse": round(float(root_mean_squared_error(y_test, circ_pred)), 2),
+            "test_r2": round(float(r2_score(y_test, circ_pred)), 3),
+            "oob_r2": None,
+        },
+    ]
+
+    pre = ColumnTransformer([
+        ("num", StandardScaler(), num_cols),
+        ("cat", OneHotEncoder(handle_unknown="ignore"), cat_cols),
+    ])
+
+    specs = [
+        ("Ridge linear regression", "Ch. 3 Linear", Ridge(alpha=15.0)),
+        ("CART decision tree (d=5)", "Ch. 2 Trees", DecisionTreeRegressor(max_depth=5, min_samples_leaf=20, criterion="absolute_error", random_state=42)),
+        ("Random forest (100 trees)", "Ch. 7.5.3 Bagging", RandomForestRegressor(n_estimators=100, max_depth=8, min_samples_leaf=10, oob_score=True, random_state=42, n_jobs=-1)),
+        ("Gradient boosting (L1)", "Ch. 7.5.3 Boosting", GradientBoostingRegressor(loss="absolute_error", n_estimators=100, max_depth=3, learning_rate=0.06, min_samples_leaf=15, random_state=42)),
+    ]
+
+    best_pred = None
+    best_mae = 999.0
+    best_name = ""
+    for name, chapter, est in specs:
+        pipe = Pipeline([("pre", pre), ("model", est)])
+        cv_scores = -cross_val_score(pipe, X_dev, y_dev, cv=gkf, groups=g_dev, scoring="neg_mean_absolute_error")
+        pipe.fit(X_dev, y_dev)
+        pred = pipe.predict(X_test)
+        mae = float(mean_absolute_error(y_test, pred))
+        rmse = float(root_mean_squared_error(y_test, pred))
+        r2 = float(r2_score(y_test, pred))
+        oob = round(float(pipe.named_steps["model"].oob_score_), 3) if hasattr(pipe.named_steps["model"], "oob_score_") else None
+        rows.append({
+            "name": name,
+            "chapter": chapter,
+            "cv_mae": round(float(cv_scores.mean()), 2),
+            "cv_std": round(float(cv_scores.std()), 2),
+            "test_mae": round(mae, 2),
+            "test_rmse": round(rmse, 2),
+            "test_r2": round(r2, 3),
+            "oob_r2": oob,
+        })
+        if mae < best_mae:
+            best_mae = mae
+            best_pred = pred
+            best_name = name
+
+    # Error decomposition on test set (explaining the irreducible pre-race floor)
+    early_sc_races = set(laps_sel[(laps_sel["lap"] <= 25) & (laps_sel["is_sc_lap"])][RACE_ID].unique())
+    test["has_early_sc"] = test[RACE_ID].isin(early_sc_races)
+    test["err_circ"] = np.abs(y_test - circ_pred)
+    race_med = test.groupby(RACE_ID)["lap"].transform("median")
+
+    decomp = {
+        "no_early_sc_mae": round(float(test.loc[~test["has_early_sc"], "err_circ"].mean()), 2),
+        "no_early_sc_n": int((~test["has_early_sc"]).sum()),
+        "early_sc_mae": round(float(test.loc[test["has_early_sc"], "err_circ"].mean()), 2),
+        "early_sc_n": int(test["has_early_sc"].sum()),
+        "between_race_mae": round(float(np.abs(race_med - circ_pred).mean()), 2),
+        "within_race_mae": round(float(np.abs(test["lap"] - race_med).mean()), 2),
+        "median_ae": round(float(test["err_circ"].median()), 2),
+        "p90_ae": round(float(test["err_circ"].quantile(0.90)), 2),
+        "tail_over_15_pct": round(float((test["err_circ"] > 15).mean() * 100), 1),
+    }
+
+    # Ch. 3 Residual diagnostics histogram for best pre-race model (y_true - y_pred)
+    residuals = y_test - best_pred
+    res_edges = [-25, -15, -10, -5, 0, 5, 10, 15, 25, 45]
+    res_counts, _ = np.histogram(np.clip(residuals, -25, 44.9), bins=res_edges)
+    res_hist = [
+        {"bin": f"{res_edges[i]:+d} to {res_edges[i+1]:+d}", "count": int(res_counts[i])}
+        for i in range(len(res_counts))
+    ]
+
+    return {
+        "dev_n": int(len(dev)),
+        "test_n": int(len(test)),
+        "cv_scheme": "5-fold GroupKFold by season (2011–2021)",
+        "test_window": "Held-out chronological test (2022–2024)",
+        "features": ["circuitId", "grid", "race_laps", "pit_loss_tr (train-only)", "modern_era (year >= 2014)"],
+        "best_model": best_name,
+        "models": rows,
+        "decomposition": decomp,
+        "residuals_hist": res_hist,
+    }
 
 
 def build_game_races(
@@ -336,10 +547,11 @@ def main():
     mae_circuit_strat = float((te_s["lap"] - te_s[CIRCUIT_ID].map(c_mean_s).fillna(tr_s["lap"].mean())).abs().mean())
 
     race_laps = laps_sel.groupby(RACE_ID)["lap"].max()
-    eras_out = build_eras(laps_sel, first_stops, fs_strat)
+    eras_out, era_tests = build_eras(laps_sel, first_stops, fs_strat, race_laps)
     circuits_out, _pit_med_by_c, pit_med_train_by_c = build_circuits(first_stops, race_laps, pits_sel, circuits)
     sc_demo = build_safety_car_demo(races_sel, laps_sel, drivers)
     game_races = build_game_races(races_sel, results_sel, first_stops, circuits, drivers, race_laps, c_mean_s, float(tr_s["lap"].mean()), pit_med_train_by_c)
+    ml_benchmark = build_ml_benchmark(fs_strat, laps_sel, results_sel, race_laps, pit_med_train_by_c)
 
     clean_pct = round(float(laps_sel["clean_lap"].mean() * 100), 1)
     funnel = [
@@ -366,7 +578,7 @@ def main():
             "results": int(len(results_sel)),
             "stints": int(len(ends)),
             "dnf_stints": int((ends["ended_by"] == "dnf").sum()),
-            "clean_lap_pct": round(float(laps_sel["clean_lap"].mean() * 100), 1),
+            "clean_lap_pct": clean_pct,
             "sc_lap_pct": round(float(laps_sel["is_sc_lap"].mean() * 100), 1),
             "long_pit_stops": int((pits_sel[MILLISECONDS] > 60000).sum()),
             "baseline_mae_overall": round(mae_overall, 2),
@@ -377,6 +589,8 @@ def main():
         },
         "funnel": funnel,
         "eras": eras_out,
+        "era_tests": era_tests,
+        "ml_benchmark": ml_benchmark,
         "circuits": circuits_out,
         "safety_car_demo": sc_demo,
         "game_races": game_races,
@@ -389,7 +603,7 @@ def main():
         json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
 
     size_kb = os.path.getsize(args.out) / 1024
-    print(f"Exported {args.out} ({size_kb:.1f} KB) | {len(circuits_out)} circuits | {len(game_races)} game races | {len(notebooks)} notebooks")
+    print(f"Exported {args.out} ({size_kb:.1f} KB) | {len(circuits_out)} circuits | {len(game_races)} game races | {len(ml_benchmark['models'])} ML models | {len(notebooks)} notebooks")
 
 
 if __name__ == "__main__":

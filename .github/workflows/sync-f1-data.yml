@@ -27,8 +27,8 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install pandas & numpy
-        run: pip install pandas numpy
+      - name: Install Python ML dependencies
+        run: pip install pandas numpy scipy scikit-learn
 
       - name: Regenerate f1_dashboard.json from latest CSVs and notebooks
         run: python scripts/sync_from_repo.py --source _upstream --out public/data/f1_dashboard.json

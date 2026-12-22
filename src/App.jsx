@@ -187,7 +187,13 @@ export default function App() {
           {tab === 'arcade' && <F1Arcade />}
           {tab === 'game' && <PitWallGame races={data.game_races} summary={summary} />}
           {tab === 'telemetry' && (
-            <TelemetryLab eras={data.eras} safetyCarDemo={data.safety_car_demo} funnel={data.funnel} />
+            <TelemetryLab
+              eras={data.eras}
+              eraTests={data.era_tests}
+              mlBenchmark={data.ml_benchmark}
+              safetyCarDemo={data.safety_car_demo}
+              funnel={data.funnel}
+            />
           )}
           {tab === 'circuits' && <CircuitExplorer circuits={data.circuits} />}
           {tab === 'notebooks' && <NotebookViewer notebooks={data.notebooks} sourceRepo={data.source_repo} />}
