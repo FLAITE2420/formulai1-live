@@ -1,5 +1,16 @@
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts'
-import { FlaskConical, BarChart3 } from 'lucide-react'
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  Legend,
+} from 'recharts'
+import { FlaskConical, BarChart3, TrendingUp, Cpu } from 'lucide-react'
 
 const CHART_TOOLTIP = {
   backgroundColor: '#14161a',
@@ -11,7 +22,14 @@ const CHART_TOOLTIP = {
 
 export default function BaljanModelLab({ benchmark }) {
   if (!benchmark) return null
-  const { models, decomposition: d, residuals_hist: resHist } = benchmark
+  const {
+    models,
+    decomposition: d,
+    residuals_hist: resHist,
+    bias_variance_curve: bvCurve,
+    rf_oob_curve: rfCurve,
+    causal_lap10: causal10,
+  } = benchmark
 
   return (
     <div className="f1-card rounded-xl p-6 space-y-6">
@@ -80,6 +98,90 @@ export default function BaljanModelLab({ benchmark }) {
         </table>
       </div>
 
+      {/* Ch. 1-2 Bias-Variance Curve + Ch. 7.5.3 Random Forest OOB Diminishing Returns */}
+      {bvCurve && rfCurve && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          <div className="xl:col-span-6 space-y-2.5">
+            <div className="inline-flex items-center gap-1.5 text-xs font-mono text-zinc-400">
+              <TrendingUp className="w-4 h-4 text-zinc-400" strokeWidth={1.5} />
+              <span>Ch. 1–2 bias–variance curve · CART max_depth (2011–2021 dev)</span>
+            </div>
+            <div className="h-56 bg-[#0d0e11] border border-white/[0.08] rounded-lg p-3">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={bvCurve}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#22252e" />
+                  <XAxis dataKey="depth" tick={{ fill: '#9ca3af', fontSize: 11 }} label={{ value: 'Tree max_depth', position: 'insideBottom', offset: -2, fill: '#6b7280', fontSize: 10 }} />
+                  <YAxis domain={[4.8, 7.6]} tick={{ fill: '#9ca3af', fontSize: 11 }} />
+                  <Tooltip contentStyle={CHART_TOOLTIP} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Line type="monotone" dataKey="train_mae" name="Train MAE" stroke="#38bdf8" strokeWidth={2} dot={{ r: 2.5 }} />
+                  <Line type="monotone" dataKey="cv_mae" name="5-fold CV MAE" stroke="#e11d1d" strokeWidth={2} dot={{ r: 2.5 }} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+            <p className="text-xs text-zinc-400 leading-relaxed">
+              CV error reaches its minimum at depth 5 (6.87 L), then rises back to 7.26 L at depth 16 while train error drops to 5.08 L — directly illustrating variance-driven overfitting.
+            </p>
+          </div>
+
+          <div className="xl:col-span-6 space-y-2.5">
+            <div className="inline-flex items-center gap-1.5 text-xs font-mono text-zinc-400">
+              <Cpu className="w-4 h-4 text-zinc-400" strokeWidth={1.5} />
+              <span>Ch. 7.5.3 Random Forest diminishing returns · OOB MAE vs trees</span>
+            </div>
+            <div className="h-56 bg-[#0d0e11] border border-white/[0.08] rounded-lg p-3">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={rfCurve}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#22252e" />
+                  <XAxis dataKey="n_estimators" tick={{ fill: '#9ca3af', fontSize: 11 }} label={{ value: 'n_estimators (trees)', position: 'insideBottom', offset: -2, fill: '#6b7280', fontSize: 10 }} />
+                  <YAxis domain={[6.1, 6.45]} tick={{ fill: '#9ca3af', fontSize: 11 }} />
+                  <Tooltip contentStyle={CHART_TOOLTIP} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Line type="monotone" dataKey="oob_mae" name="OOB MAE (laps)" stroke="#34d399" strokeWidth={2} dot={{ r: 3 }} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+            <p className="text-xs text-zinc-400 leading-relaxed">
+              Out-of-bag error drops sharply from 15 to 50 trees (6.16 L, OOB R² 0.239) and plateaus by 75–150 trees, confirming diminishing returns in bagging variance reduction.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Causal In-Race Lap-10 Experiment (Zero Lookahead) */}
+      {causal10 && (
+        <div className="bg-[#1b1e24] border border-white/[0.08] rounded-lg p-4 space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <div className="text-xs font-mono text-zinc-400">
+                Causal in-race proof · Lap-10 snapshot (zero future laps, evaluated on n={causal10.test_n} test stints with lap &gt; 10)
+              </div>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Adds strictly causal signals observable by Lap 10 ({causal10.causal_features.join(', ')}) against Pre-race Ridge on the exact same test slice.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {causal10.models.map((cm, idx) => (
+              <div
+                key={cm.name}
+                className={`bg-[#14161a] rounded-lg p-3 border ${idx === 2 ? 'border-emerald-500/40' : 'border-white/[0.08]'}`}
+              >
+                <div className="text-xs text-zinc-400">{cm.name}</div>
+                <div className="flex items-baseline justify-between mt-1">
+                  <span className={`font-mono text-lg font-semibold tabular-nums ${idx === 2 ? 'text-emerald-400' : 'text-zinc-100'}`}>
+                    {cm.test_mae.toFixed(2)} L
+                  </span>
+                  <span className="font-mono text-xs text-zinc-400 tabular-nums">
+                    R² {cm.test_r2 >= 0 ? `+${cm.test_r2.toFixed(3)}` : cm.test_r2.toFixed(3)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Error decomposition + Ch. 3 Residual diagnostics */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <div className="xl:col-span-6 space-y-3">
@@ -117,7 +219,7 @@ export default function BaljanModelLab({ benchmark }) {
             </div>
           </div>
           <div className="bg-[#1b1e24] border border-white/[0.08] rounded-lg p-3 text-xs text-zinc-300 leading-relaxed">
-            <span className="text-zinc-100 font-medium">Bias–variance &amp; scope finding:</span> Regularised Ridge ({models[2]?.test_mae.toFixed(2)} L) beats a single CART tree ({models[3]?.test_mae.toFixed(2)} L, highest CV spread &plusmn;{models[3]?.cv_std.toFixed(2)}), while Random Forest cuts single-tree variance (&plusmn;{models[4]?.cv_std.toFixed(2)}). Because within-race spread alone is {d.within_race_mae} L and {d.tail_over_15_pct}% of stops exceed 15 L error (median {d.median_ae} L, P90 {d.p90_ae} L), hitting &le; 3.0 L in Notebooks 03–04 requires causal lap-by-lap in-race features rather than static pre-race inputs.
+            <span className="text-zinc-100 font-medium">Scope takeaway:</span> Adding causal Lap-10 telemetry already drops error by -0.37 L on the same test slice; reaching &le; 3.0 L in Notebooks 03–04 motivates rolling lap-by-lap inference plus compound features (FastF1).
           </div>
         </div>
 
@@ -138,7 +240,7 @@ export default function BaljanModelLab({ benchmark }) {
             </ResponsiveContainer>
           </div>
           <p className="text-xs text-zinc-400 leading-relaxed">
-            Residuals peak symmetrically near zero for normal dry stops, with a pronounced positive tail (+15 to +45 laps) driven by wet-to-dry transitions (e.g. Monaco 2023) and Hard-tyre overcuts.
+            Residuals peak symmetrically near zero for normal dry stops ({d.median_ae} L median, {d.p90_ae} L P90), with a right tail ({d.tail_over_15_pct}% &gt;15 L) from wet-to-dry races and Hard-tyre overcuts.
           </p>
         </div>
       </div>

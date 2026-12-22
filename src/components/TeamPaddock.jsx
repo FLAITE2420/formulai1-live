@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { GitCommitHorizontal, Users, ExternalLink } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { GitCommitHorizontal, Users, ExternalLink, FileCheck2, Copy, Check } from 'lucide-react'
 import { HrRecruiterGame } from './TabMiniGames.jsx'
 
 const DRIVERS = [
@@ -35,9 +35,40 @@ function formatCommitDate(rawDate) {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString()
 }
 
-export default function TeamPaddock({ sourceRepo, initialCommits }) {
+function buildStatementMarkdown(sourceRepo, notebooks, summary, commitCounts) {
+  const secLines = (notebooks || []).flatMap((nb) =>
+    (nb.status_table || []).map((r) => `- **${nb.filename} — ${r.section}:** Owner: ${r.owner} | Reviewer: ${r.reviewer}`),
+  )
+  const commitLines = Object.entries(commitCounts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([author, cnt]) => `- ${author}: ${cnt} recent commits`)
+
+  return [
+    '# Technology & Contribution Statement — FORMULAI1! (SA04, Zuyd University)',
+    '',
+    '## 1. Team Contributions (Chain of Evidence)',
+    `Repository: https://github.com/${sourceRepo}`,
+    ...secLines,
+    '',
+    '### Recent Git Commit Attribution (latest 15 commits)',
+    ...commitLines,
+    '',
+    '## 2. Verified Dataset & Pipeline Scope',
+    `- Raw Ergast CSVs: ${summary?.raw_laps?.toLocaleString() || '589,081'} laps across ${summary?.raw_races?.toLocaleString() || '1,125'} races (read-only).`,
+    `- Selected Pirelli era (2011–2024, excl. Belgium 2021): ${summary?.laps?.toLocaleString() || '320,254'} laps, ${summary?.races || 285} races, ${summary?.pit_stops?.toLocaleString() || '11,371'} pit stops, ${summary?.stints?.toLocaleString() || '17,106'} stints.`,
+    `- Held-out test baselines (2022–2024, n=${summary?.test_strat_count?.toLocaleString() || '1,128'} strategic stops): Global mean MAE ${summary?.baseline_mae_overall_strat || 7.65} L, Per-circuit mean MAE ${summary?.baseline_mae_circuit_strat || 7.53} L.`,
+    '',
+    '## 3. Technology Stack & AI Assistance Disclosure',
+    '- Data & ML: Python 3.11+, pandas, NumPy, SciPy, scikit-learn (strict Pipeline + 5-fold GroupKFold by season), Jupyter Notebooks.',
+    '- Interactive Visual Showcase: React 18, Vite, Tailwind CSS v4, Recharts, deployed on Vercel with GitHub Actions sync.',
+    '- AI Coding Assistants (Claude / Antigravity): Used for notebook scaffolding, debugging, code review, and visual showcase engineering; all analytical decisions, domain justifications, and verifications were reviewed and owned by the listed team members.',
+  ].join('\n')
+}
+
+export default function TeamPaddock({ sourceRepo, initialCommits, notebooks, summary }) {
   const [commits, setCommits] = useState(initialCommits || [])
   const [liveStatus, setLiveStatus] = useState('snapshot')
+  const [copied, setCopied] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -63,6 +94,28 @@ export default function TeamPaddock({ sourceRepo, initialCommits }) {
       active = false
     }
   }, [sourceRepo])
+
+  const commitCounts = useMemo(() => {
+    const counts = {}
+    for (const c of commits) {
+      const key = c.author || 'Team'
+      counts[key] = (counts[key] || 0) + 1
+    }
+    return counts
+  }, [commits])
+
+  const statementMd = useMemo(
+    () => buildStatementMarkdown(sourceRepo, notebooks, summary, commitCounts),
+    [sourceRepo, notebooks, summary, commitCounts],
+  )
+
+  const handleCopyStatement = () => {
+    if (!navigator.clipboard) return
+    navigator.clipboard.writeText(statementMd).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    }).catch(() => {})
+  }
 
   return (
     <div className="space-y-6">
@@ -104,6 +157,33 @@ export default function TeamPaddock({ sourceRepo, initialCommits }) {
             </div>
           ))}
         </div>
+      </div>
+
+      {/* Live PI6 Mandatory Technology & Contribution Statement Draft */}
+      <div className="f1-card rounded-xl p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-mono text-zinc-400">
+              <FileCheck2 className="w-4 h-4 text-zinc-400" strokeWidth={1.5} />
+              <span>PI6 rubric requirement · Mandatory portfolio appendix</span>
+            </div>
+            <h3 className="text-lg font-semibold text-zinc-100 mt-1">Technology &amp; contribution statement draft</h3>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Auto-assembled from notebook ownership tables, live git history, and verified pipeline metrics so the team can paste it straight into the final PI6 portfolio.
+            </p>
+          </div>
+          <button
+            onClick={handleCopyStatement}
+            className="btn-primary px-3.5 py-2 rounded-lg text-xs font-mono font-medium cursor-pointer inline-flex items-center gap-1.5 shrink-0"
+          >
+            {copied ? <Check className="w-4 h-4" strokeWidth={1.5} /> : <Copy className="w-4 h-4" strokeWidth={1.5} />}
+            <span>{copied ? 'Copied Markdown' : 'Copy Markdown'}</span>
+          </button>
+        </div>
+
+        <pre className="bg-[#0d0e11] border border-white/[0.08] rounded-lg p-4 text-xs font-mono text-zinc-300 overflow-x-auto max-h-64 leading-relaxed">
+          <code>{statementMd}</code>
+        </pre>
       </div>
 
       <div className="f1-card rounded-xl p-6 space-y-4">

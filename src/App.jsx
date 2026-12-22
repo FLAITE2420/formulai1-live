@@ -197,7 +197,14 @@ export default function App() {
           )}
           {tab === 'circuits' && <CircuitExplorer circuits={data.circuits} />}
           {tab === 'notebooks' && <NotebookViewer notebooks={data.notebooks} sourceRepo={data.source_repo} />}
-          {tab === 'paddock' && <TeamPaddock sourceRepo={data.source_repo} initialCommits={data.team_commits} />}
+          {tab === 'paddock' && (
+            <TeamPaddock
+              sourceRepo={data.source_repo}
+              initialCommits={data.team_commits}
+              notebooks={data.notebooks}
+              summary={summary}
+            />
+          )}
         </TabErrorBoundary>
       </main>
 

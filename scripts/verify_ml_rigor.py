@@ -92,6 +92,18 @@ def main() -> None:
     res_total = sum(b["count"] for b in bm["residuals_hist"])
     check(res_total == bm["test_n"], "Ch. 3 residual histogram accounts for 100% of test set", f"{res_total}/{bm['test_n']}")
 
+    # 4b. Bias-Variance U-curve, RF OOB diminishing returns, and Causal Lap-10 proof
+    bv = {pt["depth"]: pt for pt in bm["bias_variance_curve"]}
+    check(bv[16]["train_mae"] < bv[5]["train_mae"] and bv[16]["cv_mae"] > bv[5]["cv_mae"], "Ch. 1-2 CART Bias-Variance U-curve verified", f"d=5 CV {bv[5]['cv_mae']} -> d=16 Train {bv[16]['train_mae']} / CV {bv[16]['cv_mae']}")
+    rf_c = {pt["n_estimators"]: pt for pt in bm["rf_oob_curve"]}
+    check(rf_c[50]["oob_mae"] < rf_c[15]["oob_mae"] and abs(rf_c[150]["oob_mae"] - rf_c[50]["oob_mae"]) <= 0.05, "Ch. 7.5.3 RF OOB diminishing returns verified", f"n=15 {rf_c[15]['oob_mae']} -> n=50 {rf_c[50]['oob_mae']} -> n=150 {rf_c[150]['oob_mae']}")
+    c10 = bm["causal_lap10"]
+    c10_by_name = {m["name"]: m for m in c10["models"]}
+    pre10 = c10_by_name["Pre-race Ridge (same lap > 10 slice)"]
+    gb10 = c10_by_name["Causal Lap-10 Gradient Boosting (L1)"]
+    r10 = c10_by_name["Causal Lap-10 Ridge"]
+    check(c10["test_n"] == 922 and gb10["test_mae"] < pre10["test_mae"] and r10["test_r2"] > pre10["test_r2"], "Causal Lap-10 beats Pre-race Ridge on identical test slice", f"Pre {pre10['test_mae']} L -> Causal GB {gb10['test_mae']} L (n={c10['test_n']})")
+
     # 5. Counterfactual exactness fuzz test (1,600 states via Node)
     node_script = """
 import fs from "node:fs";

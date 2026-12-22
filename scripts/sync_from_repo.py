@@ -292,9 +292,71 @@ def build_safety_car_demo(races_sel: pd.DataFrame, laps_sel: pd.DataFrame, drive
     return {"race": "Abu Dhabi Grand Prix 2021", "default_threshold": 1.10, "laps": abu_series}
 
 
+def build_causal_lap10(
+    df: pd.DataFrame,
+    laps_sel: pd.DataFrame,
+    pits_sel: pd.DataFrame,
+) -> dict:
+    """Strictly causal Lap-10 snapshot (zero future laps) vs Pre-race Ridge on the exact same lap>10 slice."""
+    l10 = laps_sel[laps_sel["lap"].between(2, 10)].copy()
+    field_med_10 = l10.groupby(RACE_ID)[MILLISECONDS].median().rename("field_med_10")
+    l10 = l10.merge(field_med_10, on=RACE_ID)
+    l10["rel_10"] = l10[MILLISECONDS] / l10["field_med_10"]
+    l10_clean = l10[l10["rel_10"] < 1.07]
+
+    early_p = l10_clean[l10_clean["lap"] <= 5].groupby([RACE_ID, DRIVER_ID])["rel_10"].median().rename("pace_2_5")
+    late_p = l10_clean[l10_clean["lap"] >= 6].groupby([RACE_ID, DRIVER_ID])["rel_10"].median().rename("pace_6_10")
+    pos10 = laps_sel[laps_sel["lap"] == 10].set_index([RACE_ID, DRIVER_ID])["position"].rename("pos_l10")
+
+    n_drivers = laps_sel[laps_sel["lap"] == 1].groupby(RACE_ID)[DRIVER_ID].nunique()
+    pitted_by_10 = pits_sel[(pits_sel["stop"] == 1) & (pits_sel["lap"].between(3, 10))].groupby(RACE_ID)[DRIVER_ID].nunique()
+    frac_pitted_10 = (pitted_by_10 / n_drivers).fillna(0)
+
+    lap_med_10 = l10.groupby([RACE_ID, "lap"])[MILLISECONDS].median().reset_index().merge(field_med_10, on=RACE_ID)
+    sc_laps_10 = (lap_med_10[MILLISECONDS] / lap_med_10["field_med_10"] > 1.10).groupby(lap_med_10[RACE_ID]).sum()
+
+    df10 = df[df["lap"] > 10].copy()
+    df10 = df10.join(early_p, on=[RACE_ID, DRIVER_ID]).join(late_p, on=[RACE_ID, DRIVER_ID]).join(pos10, on=[RACE_ID, DRIVER_ID])
+    df10["pace_delta_l10"] = (df10["pace_6_10"] - df10["pace_2_5"]).fillna(0)
+    df10["rel_pace_l10"] = df10["pace_6_10"].fillna(1.0)
+    df10["pos_l10"] = df10["pos_l10"].fillna(df10["grid"])
+    df10["pos_gain_l10"] = df10["grid"] - df10["pos_l10"]
+    df10["frac_pitted_l10"] = df10[RACE_ID].map(frac_pitted_10).fillna(0)
+    df10["sc_laps_by_10"] = df10[RACE_ID].map(sc_laps_10).fillna(0)
+
+    dev10 = df10[df10["year"] <= 2021]
+    test10 = df10[df10["year"] >= 2022]
+    pre_cols = ["grid", "race_laps", "pit_loss_tr", "modern_era"]
+    causal_cols = pre_cols + ["pos_l10", "pos_gain_l10", "pace_delta_l10", "rel_pace_l10", "frac_pitted_l10", "sc_laps_by_10"]
+
+    results_list = []
+    for label, cols, est in [
+        ("Pre-race Ridge (same lap > 10 slice)", pre_cols, Ridge(alpha=15.0)),
+        ("Causal Lap-10 Ridge", causal_cols, Ridge(alpha=15.0)),
+        ("Causal Lap-10 Gradient Boosting (L1)", causal_cols, GradientBoostingRegressor(loss="absolute_error", n_estimators=100, max_depth=3, learning_rate=0.06, min_samples_leaf=15, random_state=42)),
+    ]:
+        ct = ColumnTransformer([("num", StandardScaler(), cols), ("cat", OneHotEncoder(handle_unknown="ignore"), [CIRCUIT_ID])])
+        pipe = Pipeline([("pre", ct), ("model", est)])
+        pipe.fit(dev10[cols + [CIRCUIT_ID]], dev10["lap"].values)
+        pr = pipe.predict(test10[cols + [CIRCUIT_ID]])
+        results_list.append({
+            "name": label,
+            "test_mae": round(float(mean_absolute_error(test10["lap"].values, pr)), 2),
+            "test_r2": round(float(r2_score(test10["lap"].values, pr)), 3),
+        })
+
+    return {
+        "dev_n": int(len(dev10)),
+        "test_n": int(len(test10)),
+        "causal_features": ["pos_l10", "pos_gain_l10", "pace_delta_l10", "rel_pace_l10", "frac_pitted_l10", "sc_laps_by_10"],
+        "models": results_list,
+    }
+
+
 def build_ml_benchmark(
     fs_strat: pd.DataFrame,
     laps_sel: pd.DataFrame,
+    pits_sel: pd.DataFrame,
     results_sel: pd.DataFrame,
     race_laps: pd.Series,
     pit_med_train_by_c: pd.Series,
@@ -422,6 +484,35 @@ def build_ml_benchmark(
         for i in range(len(res_counts))
     ]
 
+    # Ch. 1-2 Bias-Variance U-curve: CART max_depth (Train MAE vs 5-fold GroupKFold CV MAE)
+    bv_curve = []
+    for depth in [1, 2, 3, 4, 5, 6, 8, 10, 12, 16]:
+        tr_maes, va_maes = [], []
+        for ti, vi in gkf.split(X_dev, y_dev, g_dev):
+            p_tree = Pipeline([("pre", pre), ("m", DecisionTreeRegressor(max_depth=depth, min_samples_leaf=5, criterion="absolute_error", random_state=42))])
+            p_tree.fit(X_dev.iloc[ti], y_dev[ti])
+            tr_maes.append(mean_absolute_error(y_dev[ti], p_tree.predict(X_dev.iloc[ti])))
+            va_maes.append(mean_absolute_error(y_dev[vi], p_tree.predict(X_dev.iloc[vi])))
+        bv_curve.append({
+            "depth": depth,
+            "train_mae": round(float(np.mean(tr_maes)), 2),
+            "cv_mae": round(float(np.mean(va_maes)), 2),
+        })
+
+    # Ch. 7.5.3 Random Forest diminishing returns (n_estimators + OOB MAE / R2)
+    X_dev_enc = pre.fit_transform(X_dev)
+    rf_oob_curve = []
+    for n_est in [15, 25, 50, 75, 100, 150]:
+        rf = RandomForestRegressor(n_estimators=n_est, max_depth=8, min_samples_leaf=10, oob_score=True, random_state=42, n_jobs=-1)
+        rf.fit(X_dev_enc, y_dev)
+        rf_oob_curve.append({
+            "n_estimators": n_est,
+            "oob_mae": round(float(mean_absolute_error(y_dev, rf.oob_prediction_)), 2),
+            "oob_r2": round(float(rf.oob_score_), 3),
+        })
+
+    causal_lap10 = build_causal_lap10(df, laps_sel, pits_sel)
+
     return {
         "dev_n": int(len(dev)),
         "test_n": int(len(test)),
@@ -432,6 +523,9 @@ def build_ml_benchmark(
         "models": rows,
         "decomposition": decomp,
         "residuals_hist": res_hist,
+        "bias_variance_curve": bv_curve,
+        "rf_oob_curve": rf_oob_curve,
+        "causal_lap10": causal_lap10,
     }
 
 
@@ -551,7 +645,7 @@ def main():
     circuits_out, _pit_med_by_c, pit_med_train_by_c = build_circuits(first_stops, race_laps, pits_sel, circuits)
     sc_demo = build_safety_car_demo(races_sel, laps_sel, drivers)
     game_races = build_game_races(races_sel, results_sel, first_stops, circuits, drivers, race_laps, c_mean_s, float(tr_s["lap"].mean()), pit_med_train_by_c)
-    ml_benchmark = build_ml_benchmark(fs_strat, laps_sel, results_sel, race_laps, pit_med_train_by_c)
+    ml_benchmark = build_ml_benchmark(fs_strat, laps_sel, pits_sel, results_sel, race_laps, pit_med_train_by_c)
 
     clean_pct = round(float(laps_sel["clean_lap"].mean() * 100), 1)
     funnel = [
