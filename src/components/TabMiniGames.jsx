@@ -228,7 +228,7 @@ const DUELS = [
     a: { match: 'Monaco', code: 'MON', city: 'Monaco', hint: 'Close barriers lead to frequent incidents and safety cars.' },
     b: { match: 'Catalunya', code: 'ESP', city: 'Barcelona, Spain', hint: 'Consistent test circuit where teams hold deep baseline data.' },
     winner: 'a',
-    fact: 'Monaco carries the largest spread on the calendar (±14.4 laps) because a single barrier incident reshapes strategy for the entire field.',
+    fact: 'Monaco carries the largest spread on the calendar (±14.3 laps) because a single barrier incident reshapes strategy for the entire field.',
   },
 ]
 

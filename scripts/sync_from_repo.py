@@ -163,10 +163,14 @@ def _lap_stats(series: pd.Series) -> dict:
     }
 
 
-def build_circuits(first_stops: pd.DataFrame, race_laps: pd.Series, pits_sel: pd.DataFrame, circuits: pd.DataFrame) -> tuple[list[dict], pd.Series]:
+def build_circuits(first_stops: pd.DataFrame, race_laps: pd.Series, pits_sel: pd.DataFrame, circuits: pd.DataFrame) -> tuple[list[dict], pd.Series, pd.Series]:
     fs_rel = first_stops.assign(race_laps=first_stops[RACE_ID].map(race_laps))
     fs_rel["frac"] = fs_rel["lap"] / fs_rel["race_laps"]
-    pit_med_by_c = (pits_sel[MILLISECONDS] / 1000).groupby(pits_sel[CIRCUIT_ID]).median()
+    normal_pits = pits_sel[pits_sel[MILLISECONDS] <= 60000]
+    pit_med_by_c = (normal_pits[MILLISECONDS] / 1000).groupby(normal_pits[CIRCUIT_ID]).median()
+    # Train-only pit-lane median (2011-2021, excl. >60s red-flag outliers) to prevent temporal leakage in test games
+    train_normal_pits = normal_pits[normal_pits["year"] <= 2021]
+    pit_med_train_by_c = (train_normal_pits[MILLISECONDS] / 1000).groupby(train_normal_pits[CIRCUIT_ID]).median()
     by_c = (
         fs_rel.groupby(CIRCUIT_ID)
         .agg(
@@ -200,7 +204,7 @@ def build_circuits(first_stops: pd.DataFrame, race_laps: pd.Series, pits_sel: pd
         }
         for cid, row in by_c.iterrows()
     ]
-    return circuits_out, pit_med_by_c
+    return circuits_out, pit_med_by_c, pit_med_train_by_c
 
 
 def build_safety_car_demo(races_sel: pd.DataFrame, laps_sel: pd.DataFrame, drivers: pd.DataFrame) -> dict:
@@ -232,14 +236,14 @@ def build_game_races(
     pit_med_by_c: pd.Series,
 ) -> list[dict]:
     targets = [
-        (2023, "Bahrain Grand Prix", "High thermal degradation under floodlights; undercut is lethal here."),
-        (2023, "Monaco Grand Prix", "Slowest track on the calendar; overtaking is almost impossible, track position rules."),
-        (2023, "British Grand Prix", "High-speed Maggotts-Becketts corners punish front-left tyres heavily."),
-        (2023, "Belgian Grand Prix", "Only 44 laps around 7 km of Spa; Eau Rouge loads tyres early."),
-        (2023, "Italian Grand Prix", "Temple of Speed at Monza: low tyre energy, long pit-lane loss."),
-        (2023, "Mexico City Grand Prix", "2,200 m altitude = thin air, less downforce, lower tyre wear."),
-        (2024, "Japanese Grand Prix", "Suzuka's high-energy Esses shred rubber faster than almost anywhere."),
-        (2023, "Abu Dhabi Grand Prix", "Sunset track-temp drop at Yas Marina rewards patience on the first stint."),
+        (2022, "Bahrain Grand Prix", "High thermal degradation under floodlights; undercut is strong here."),
+        (2023, "Monaco Grand Prix", "Slowest track on the calendar; overtaking is almost impossible, track position and rain calls dominate."),
+        (2024, "British Grand Prix", "High-speed Maggotts-Becketts corners load the front-left tyre heavily."),
+        (2023, "Belgian Grand Prix", "Only 44 laps around 7 km of Spa; Eau Rouge stresses tyres early."),
+        (2024, "Italian Grand Prix", "Low-downforce Monza layout with low tyre energy and a long pit-lane loss."),
+        (2023, "Singapore Grand Prix", "High-humidity street circuit with heavy traction zones and high safety-car probability."),
+        (2024, "Mexico City Grand Prix", "2,200 m altitude produces thin air, lower aerodynamic load, and gentler tyre wear."),
+        (2024, "Abu Dhabi Grand Prix", "Falling twilight track temperatures at Yas Marina extend first-stint tyre life."),
     ]
     d_name = drivers.set_index(DRIVER_ID).apply(lambda r: f"{r['forename']} {r['surname']}", axis=1)
     game_races = []
@@ -327,20 +331,22 @@ def main():
     mae_overall = float((te["lap"] - tr["lap"].mean()).abs().mean())
     fs_strat = first_stops[first_stops["lap"] > 2]
     tr_s, te_s = fs_strat[fs_strat["year"] <= 2021], fs_strat[fs_strat["year"] >= 2022]
+    mae_overall_strat = float((te_s["lap"] - tr_s["lap"].mean()).abs().mean())
     c_mean_s = tr_s.groupby(CIRCUIT_ID)["lap"].mean()
     mae_circuit_strat = float((te_s["lap"] - te_s[CIRCUIT_ID].map(c_mean_s).fillna(tr_s["lap"].mean())).abs().mean())
 
     race_laps = laps_sel.groupby(RACE_ID)["lap"].max()
     eras_out = build_eras(laps_sel, first_stops, fs_strat)
-    circuits_out, pit_med_by_c = build_circuits(first_stops, race_laps, pits_sel, circuits)
+    circuits_out, _pit_med_by_c, pit_med_train_by_c = build_circuits(first_stops, race_laps, pits_sel, circuits)
     sc_demo = build_safety_car_demo(races_sel, laps_sel, drivers)
-    game_races = build_game_races(races_sel, results_sel, first_stops, circuits, drivers, race_laps, c_mean_s, float(tr_s["lap"].mean()), pit_med_by_c)
+    game_races = build_game_races(races_sel, results_sel, first_stops, circuits, drivers, race_laps, c_mean_s, float(tr_s["lap"].mean()), pit_med_train_by_c)
 
+    clean_pct = round(float(laps_sel["clean_lap"].mean() * 100), 1)
     funnel = [
         {"stage": "Raw Ergast Laps (1996–2024)", "rows": int(len(lap_times)), "detail": "All historical lap_times.csv records"},
         {"stage": "Pirelli Era Filter (2011–2024)", "rows": int(len(laps[laps["year"].between(2011, 2024)])), "detail": "Matias T1.1 — pit stop labels exist & no refuelling"},
         {"stage": "Drop Belgian GP 2021", "rows": int(len(laps_sel)), "detail": "Matias T1.2 — 1 lap behind SC, 0 pit stops (−20 rows)"},
-        {"stage": "Clean Laps (Flagged Only)", "rows": int(laps_sel["clean_lap"].sum()), "detail": "Jaime §3 — excl. lap 1, in/out & SC laps (86.0 % clean)"},
+        {"stage": "Clean Laps (Flagged Only)", "rows": int(laps_sel["clean_lap"].sum()), "detail": f"Jaime §3 — excl. lap 1, in/out & SC laps ({clean_pct:.1f}% clean)"},
         {"stage": "Driver Stints Built", "rows": int(len(ends)), "detail": f"César §4 — {int((ends['ended_by']=='pit').sum()):,} pit · {int((ends['ended_by']=='dnf').sum()):,} DNF censored"},
     ]
 
@@ -364,7 +370,9 @@ def main():
             "sc_lap_pct": round(float(laps_sel["is_sc_lap"].mean() * 100), 1),
             "long_pit_stops": int((pits_sel[MILLISECONDS] > 60000).sum()),
             "baseline_mae_overall": round(mae_overall, 2),
+            "baseline_mae_overall_strat": round(mae_overall_strat, 2),
             "baseline_mae_circuit_strat": round(mae_circuit_strat, 2),
+            "test_strat_count": int(len(te_s)),
             "target_mae": 3.0,
         },
         "funnel": funnel,

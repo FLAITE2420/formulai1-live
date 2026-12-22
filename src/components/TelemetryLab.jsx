@@ -160,7 +160,11 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
           </div>
 
           <p className="text-xs text-zinc-400 leading-relaxed">
-            There is a <span className="text-zinc-200 font-medium">~3.7-lap shift</span> from 2011–2013 (strategic mean 15.3) to 2014–2024 (19.0–19.1). Keeping all Pirelli seasons and encoding <code className="text-zinc-200">era</code> as a feature preserves 26% of our races while accounting for regulation changes.
+            There is a{' '}
+            <span className="text-zinc-200 font-medium tabular-nums">
+              ~{(eras['2022-2024'].strategic.mean - eras['2011-2013'].strategic.mean).toFixed(1)}-lap shift
+            </span>{' '}
+            from 2011–2013 (strategic mean {eras['2011-2013'].strategic.mean.toFixed(1)}) to 2014–2024 ({eras['2014-2021'].strategic.mean.toFixed(1)}–{eras['2022-2024'].strategic.mean.toFixed(1)}). Keeping all Pirelli seasons and encoding <code className="text-zinc-200">era</code> as a feature preserves 26% of our races while accounting for regulation changes.
           </p>
         </div>
 
@@ -199,8 +203,13 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
             </ResponsiveContainer>
           </div>
 
-          <div className="bg-[#1b1e24] border border-white/[0.08] rounded-lg p-3 text-xs text-zinc-300 leading-relaxed">
-            <span className="text-zinc-100 font-medium">Model takeaway:</span> Raw lap times need fuel correction before computing tyre-degradation slope features in Notebooks 03 and 04.
+          <div className="bg-[#1b1e24] border border-white/[0.08] rounded-lg p-3 text-xs text-zinc-300 leading-relaxed space-y-1">
+            <div>
+              <span className="text-zinc-100 font-medium">Model takeaway:</span> Raw lap times need fuel correction before computing tyre-degradation slope features in Notebooks 03 and 04.
+            </div>
+            <div className="text-[11px] text-zinc-400">
+              Methodological note: this EDA chart normalizes by full-race driver median (non-causal; live models must use causal rolling pace to avoid lookahead leakage), and ages &gt;25 laps reflect survivorship bias on durable stints.
+            </div>
           </div>
         </div>
       </div>
@@ -214,7 +223,7 @@ export default function TelemetryLab({ eras, safetyCarDemo, funnel }) {
             </div>
             <h3 className="text-lg font-semibold text-zinc-100 mt-1">{safetyCarDemo.race} — VER vs HAM vs PER</h3>
             <p className="text-xs text-zinc-400 mt-1">
-              Adjust the <code className="text-zinc-200">sc_ratio</code> threshold (lap median / race median) to inspect how the rule flags the Lap 36 VSC and Lap 53–56 Safety Car.
+              Offline data-cleaning heuristic: adjust the <code className="text-zinc-200">sc_ratio</code> threshold (lap median / full-race median) to inspect how Notebook 02 §3 flags the Lap 36 VSC and Lap 53–56 Safety Car. Because <code className="text-zinc-200">race_median</code> uses the full race, this flag is strictly for offline label cleaning, never as a live online feature.
             </p>
           </div>
           <div className="bg-[#1b1e24] border border-white/[0.08] rounded-lg px-4 py-3 min-w-[260px]">

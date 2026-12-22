@@ -93,8 +93,8 @@ export default function PitWallGame({ races, summary }) {
               Call the first pit stop against our ML baseline
             </h2>
             <p className="text-sm text-zinc-400 max-w-2xl leading-relaxed">
-              Select a Grand Prix from our held-out test set, review the circuit engineering note, and call the optimal
-              <span className="text-zinc-200 font-medium"> first pit stop lap</span>. Compare your error against our per-circuit baseline (MAE {summary.baseline_mae_circuit_strat} laps) and project goal (MAE &le; {summary.target_mae} laps).
+              Select a Grand Prix from our held-out 2022–2024 test set and call the winning strategist’s
+              <span className="text-zinc-200 font-medium"> first pit stop lap</span>. All baseline means and pit-lane times are fit strictly on 2011–2021 training data (no temporal leakage). Full test-set per-circuit baseline MAE is {summary.baseline_mae_circuit_strat} laps (vs {summary.baseline_mae_overall_strat || 7.65} global mean on n={summary.test_strat_count ? summary.test_strat_count.toLocaleString() : '1,128'} strategic stops); project goal is MAE &le; {summary.target_mae} laps.
             </p>
           </div>
           {avgUserMae !== null && (
@@ -201,7 +201,7 @@ export default function PitWallGame({ races, summary }) {
                 type="range"
                 aria-label="Call your first pit stop lap"
                 min={3}
-                max={Math.min(50, race.race_laps - 3)}
+                max={Math.max(4, race.race_laps - 3)}
                 value={guessLap}
                 onChange={(e) => { setGuessLap(Number(e.target.value)); setRevealed(false) }}
                 className="w-full accent-[#e11d1d] h-1.5 bg-[#1b1e24] rounded-lg cursor-pointer"

@@ -161,7 +161,7 @@ export default function App() {
               <span className="font-mono text-zinc-500">{data.source_commit?.hash || 'main'}</span>
             </div>
             <p className="text-sm text-zinc-300 max-w-2xl">
-              Predicting Formula 1 pit stop windows from {summary.raw_laps.toLocaleString()} historical laps (2011–2024). Every section opens with a short interactive exercise backed by our live Jupyter notebooks.
+              Predicting Formula 1 pit stop windows from {summary.laps.toLocaleString()} Pirelli-era laps (2011–2024, filtered from {summary.raw_laps.toLocaleString()} raw Ergast records). Every section opens with an interactive exercise backed by our live Jupyter notebooks.
             </p>
           </div>
 
